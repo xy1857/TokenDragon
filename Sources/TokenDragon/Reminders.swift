@@ -19,6 +19,7 @@ struct Reminder: Equatable {
     enum Kind: String, Codable { case low, rest, charge, full }
     var window: WindowKind
     var kind: Kind
+    var label: String? = nil
     var title: String {
         switch kind {
         case .low: return "小龙有点累了"
@@ -29,10 +30,10 @@ struct Reminder: Equatable {
     }
     var detail: String {
         switch kind {
-        case .low: return window.title + "剩余不足 20%"
-        case .rest: return window.title + "将在 30 分钟内重置"
-        case .charge: return window.title + "将在 10 分钟内重置"
-        case .full: return window.title + "已确认恢复至 100%"
+        case .low: return (label ?? window.title) + "剩余不足 20%"
+        case .rest: return (label ?? window.title) + "将在 30 分钟内重置"
+        case .charge: return (label ?? window.title) + "将在 10 分钟内重置"
+        case .full: return (label ?? window.title) + "已确认恢复至 100%"
         }
     }
 }

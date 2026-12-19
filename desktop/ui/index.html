@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>TokenDragon · 算力小龙</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.mjs"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="home" viewBox="0 0 24 24"><path d="M3 10L12 2L21 10V21H15V14H9V21H3Z"/></symbol>
+    <symbol id="grid" viewBox="0 0 24 24"><path d="M3 3H10V10H3ZM14 3H21V10H14ZM3 14H10V21H3ZM14 14H21V21H14Z"/></symbol>
+    <symbol id="bars" viewBox="0 0 24 24"><path d="M3 21H21M5 17V11M12 17V3M19 17V7"/></symbol>
+    <symbol id="gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M9 5L10 2H14L15 5L17 6L20 6L22 9L20 11V13L22 15L20 18L17 18L15 19L14 22H10L9 19L7 18L4 18L2 15L4 13V11L2 9L4 6L7 6Z"/></symbol>
+    <symbol id="refresh" viewBox="0 0 24 24"><path d="M17 4L21 8L17 12M21 8H12A7 7 0 1 0 19 16"/></symbol>
+    <symbol id="bolt" viewBox="0 0 24 24"><path d="M14 1L4 14H11L10 23L20 9H13Z" fill="currentColor"/></symbol>
+    <symbol id="stack" viewBox="0 0 24 24"><path d="M2 7L12 2L22 7L12 12ZM2 12L12 17L22 12M2 17L12 22L22 17"/></symbol>
+    <symbol id="back" viewBox="0 0 24 24"><path d="M15 5L8 12L15 19"/></symbol>
+    <symbol id="next" viewBox="0 0 24 24"><path d="M9 5L16 12L9 19"/></symbol>
+  </svg>
+  <main>
+    <section id="overview">
+      <div class="sky">
+        <canvas id="skyline" aria-hidden="true" width="220" height="116"></canvas>
+        <header>
+          <strong><span class="sparkle">✦</span> TokenDragon</strong>
+          <button id="skip" hidden>跳过</button>
+          <button id="resume" hidden>已暂停 · 继续</button>
+          <button class="circle" id="refreshBtn" title="立即刷新" aria-label="立即刷新"><svg><use href="#refresh"/></svg></button>
+          <button class="circle" data-page="settings" title="设置" aria-label="设置"><svg><use href="#gear"/></svg></button>
+        </header>
+        <div id="dragon" class="dragon"><span id="gain"></span></div>
+        <h1><small id="level">Lv.1</small><span id="stage">龙蛋</span></h1>
+        <div class="xp"><div class="meter"><i id="xpBar"></i></div><b id="percent"></b></div>
+        <span id="nextLevel">正在读取本机统计…</span>
+      </div>
+      <div class="panel">
+        <div class="metrics">
+          <div><span><svg class="gold"><use href="#bolt"/></svg>今日消耗</span><strong id="today">—</strong></div>
+          <div><span><svg class="violet"><use href="#stack"/></svg><span id="totalLabel">累计消耗</span></span><strong id="all">—</strong></div>
+        </div>
+        <section class="quota">
+          <div class="row">
+            <select id="source" aria-label="选择编程工具"></select>
+            <span id="quotaTime" class="hint"></span>
+          </div>
+          <div id="windows"></div>
+          <p class="hint" id="note"></p>
+        </section>
+        <section class="trend">
+          <button class="row" data-page="stats">最近 7 天<span class="hint" id="seven"></span><svg><use href="#next"/></svg></button>
+          <div id="miniGraph" class="graph"></div>
+        </section>
+      </div>
+    </section>
+    <section id="details" hidden>
+      <header><button class="circle" data-page="overview" aria-label="返回概览"><svg><use href="#back"/></svg></button><h2></h2></header>
+      <section id="gallery" class="panel">
+        <div class="card collection"><div id="selectedDragon" class="dragon"></div><div><h3></h3><p></p><small></small></div></div>
+        <div id="collectionGrid"></div>
+        <button class="action" id="replay">重播进化动画</button>
+      </section>
+      <section id="stats" class="panel">
+        <div class="metrics" id="periods"></div>
+        <div class="card">
+          <div class="row">用量趋势 <div class="switch"><button id="week">7 天</button><button id="month">30 天</button></div></div>
+          <div class="graph" id="graph"></div>
+          <p class="hint" id="periodTotal"></p>
+        </div>
+        <div class="card"><div class="row">工具明细<span class="hint">今日 / 累计 Token</span></div><div id="tools"></div></div>
+        <div class="card" id="numbers"></div>
+        <p class="hint">按上海时间统计，周一开始新的一周。每日用量只包含可核实的明细。缓存已计入输入。</p>
+      </section>
+      <section id="settings" class="panel">
+        <div class="card" id="preferences"></div>
+        <div class="card">
+          <div class="row">监测状态<span id="lastCheck" class="hint"></span></div>
+          <p class="hint">每 30 秒检查本机用量，每 5 分钟按需查询额度。暂停后停止读取，恢复后补计仍可用的记录。</p>
+          <p class="hint">关闭窗口后可从系统托盘或再次启动应用打开面板。</p>
+          <p class="hint">统计仅存本机。仅提取计量信息，不读取密钥。启用在线查询时，已登录的官方客户端可能访问其服务。</p>
+        </div>
+        <div class="card">
+          <div class="row">换机存档</div>
+          <p class="hint">手动迁移本地记录，不跨设备同步。合并产生变更时自动备份，重叠部分只计一次。</p>
+          <p class="hint" id="overlap"></p>
+          <div class="actions"><button id="exportFile">导出存档</button><button id="importFile">导入并合并</button></div>
+          <button class="action" id="restore">恢复导入前的备份</button>
+        </div>
+        <div class="row"><button class="danger" id="clear">清空本地统计…</button><button id="quit">退出 TokenDragon</button></div>
+        <p class="hint" id="version"></p>
+      </section>
+    </section>
+  </main>
+  <nav aria-label="主导航">
+    <button data-page="overview" aria-current="page"><svg><use href="#home"/></svg>概览</button>
+    <button data-page="gallery"><svg><use href="#grid"/></svg>成长图鉴</button>
+    <button data-page="stats"><svg><use href="#bars"/></svg>使用统计</button>
+    <button data-page="settings"><svg><use href="#gear"/></svg>设置</button>
+  </nav>
+  <aside id="notice" role="status" hidden></aside>
+  <dialog id="confirm">
+    <form method="dialog">
+      <h3></h3><p></p>
+      <div class="actions"><button value="cancel" autofocus>取消</button><button class="danger" value="ok">确认</button></div>
+    </form>
+  </dialog>
+</body>
+</html>

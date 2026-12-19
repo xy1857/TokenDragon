@@ -281,7 +281,18 @@ struct QuotaCard: View {
     @ObservedObject var model: AppModel
     var now: Date
 
+    private var selected: String { model.selectedTool }
+    private var quotas: [ToolQuota] {
+        model.otherQuotas.filter { $0.source == selected }.sorted { $0.window < $1.window }
+    }
     private var source: String {
+        if selected != "codex" {
+            if let q = quotas.max(by: { $0.observed < $1.observed }) {
+                return (model.paused ? "已暂停" : q.originName) + " · " +
+                    DragonClock.clock(q.observedAt, includeDay: DragonClock.key(q.observedAt) != DragonClock.key(now))
+            }
+            return "暂无额度快照"
+        }
         guard let snap = model.snapshot else { return model.checking ? "查询中…" : "暂无额度快照" }
         let stale = now.timeIntervalSince(snap.observedAt) > 600
         let label = model.paused ? "已暂停" : (snap.isLive ? (stale || model.offline || !model.live ? "上次查询" : "官方客户端") : "本地快照")
@@ -291,34 +302,78 @@ struct QuotaCard: View {
     var body: some View {
         VStack(spacing: 10) {
             HStack(spacing: 6) {
-                Text("Codex").font(.system(size: 14, weight: .bold, design: .rounded))
-                Text("剩余额度").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
-                Spacer()
-                Text(source).font(.system(size: 10)).foregroundStyle(.secondary)
-            }
-            ForEach(WindowKind.allCases, id: \.self) { kind in
-                let window = model.snapshot?[kind]
-                let seconds = window?.resetsAt?.timeIntervalSince(now)
-                let expired = (seconds ?? 1) <= 0
-                let left = window?.remaining ?? 0
-                let color: Color = left < 20 ? .orange : (kind == .weekly ? .violet : Color(rgb: 0x259e93))
-                VStack(spacing: 5) {
-                    HStack(spacing: 5) {
-                        Text(kind.title).font(.system(size: 12, weight: .medium))
-                        if let seconds, !expired {
-                            Text(DragonClock.countdown(seconds)).font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
-                                .help("重置时间 " + DragonClock.clock(window!.resetsAt!, includeDay: true))
-                        }
-                        Spacer()
-                        if window == nil || expired {
-                            Text(expired ? "待确认重置" : "暂无数据").foregroundStyle(.secondary).font(.system(size: 11))
-                        } else {
-                            Text("\(left)%").foregroundStyle(color).font(.system(size: 13, weight: .bold, design: .rounded))
+                Menu {
+                    ForEach(["codex", "claude", "opencode", "cursor", "antigravity", "grok"], id: \.self) { id in
+                        Button { model.selectedTool = id } label: {
+                            if id == selected { Label(Tool.name(id), systemImage: "checkmark") }
+                            else { Text(Tool.name(id)) }
                         }
                     }
-                    Meter(value: expired ? 0 : Double(left) / 100, color: color)
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(Tool.name(selected)).font(.system(size: 14, weight: .bold, design: .rounded))
+                        Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold))
+                    }.foregroundStyle(Color.violet)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                Text("剩余额度").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                Spacer()
+                Text(source).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            }
+            if selected == "codex" {
+                ForEach(WindowKind.allCases, id: \.self) { kind in
+                    QuotaLine(title: kind.title, window: model.snapshot?[kind], now: now, teal: kind == .fiveHour)
+                }
+            } else if selected == "claude" {
+                ForEach(["5h", "7d"], id: \.self) { key in
+                    let quota = quotas.first { $0.window == key }
+                    QuotaLine(title: Tool.title(key), window: quota?.value, now: now,
+                              teal: key == "5h", stale: quota?.active(now) == false)
+                }
+            } else {
+                VStack(spacing: 9) {
+                    ForEach(quotas.prefix(2), id: \.window) { q in
+                        QuotaLine(title: Tool.title(q.window), window: q.value, now: now,
+                                  teal: q == quotas.first, stale: !q.active(now))
+                    }
+                    if quotas.count < 2 {
+                        if quotas.isEmpty { Text("暂无数据").foregroundStyle(.secondary) }
+                        if let usage = model.report.sources.first(where: { $0.source == selected }) {
+                            Text(usage.note).foregroundStyle(.secondary).font(.system(size: 11))
+                        }
+                    }
+                }.frame(maxWidth: .infinity, minHeight: 68)
+            }
+        }
+    }
+}
+
+struct QuotaLine: View {
+    let title: String
+    let window: LimitWindow?
+    let now: Date
+    var teal = false
+    var stale = false
+    var body: some View {
+        let seconds = window?.resetsAt?.timeIntervalSince(now)
+        let expired = (seconds ?? 1) <= 0 || stale
+        let left = window?.remaining ?? 0
+        let color: Color = left < 20 ? .orange : (teal ? Color(rgb: 0x259e93) : .violet)
+        VStack(spacing: 5) {
+            HStack(spacing: 5) {
+                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).help(title)
+                if let seconds, !expired, let reset = window?.resetsAt {
+                    Text(DragonClock.countdown(seconds)).font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(.secondary).fixedSize().help("重置时间 " + DragonClock.clock(reset, includeDay: true))
+                }
+                Spacer()
+                if window == nil || expired {
+                    Text(expired ? "待确认重置" : "暂无数据").foregroundStyle(.secondary).font(.system(size: 11)).fixedSize()
+                } else {
+                    Text("\(left)%").foregroundStyle(color).font(.system(size: 13, weight: .bold, design: .rounded)).fixedSize()
                 }
             }
+            Meter(value: expired ? 0 : Double(left) / 100, color: color)
         }
     }
 }

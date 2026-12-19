@@ -1,0 +1,40 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TokenDragon",
+  "version": "2.0.0-preview.1",
+  "identifier": "io.github.xy1857.tokendragon",
+  "build": { "frontendDist": "../ui" },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [{
+      "label": "main",
+      "title": "TokenDragon · 算力小龙",
+      "width": 392, "height": 706, "minWidth": 338, "minHeight": 430,
+      "maxWidth": 660, "maxHeight": 960, "center": true,
+      "visible": false, "resizable": true, "maximizable": false,
+      "dragDropEnabled": false
+    }],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'",
+      "capabilities": [{
+        "identifier": "panel",
+        "windows": ["main"],
+        "permissions": ["core:event:allow-listen","core:event:allow-unlisten"]
+      }]
+    }
+  },
+  "bundle": {
+    "active": true,
+    "publisher": "xy1857",
+    "copyright": "© 2026 xy1857",
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"],
+    "resources": {
+      "../../LICENSE": "LICENSE.txt",
+      "THIRD-PARTY.txt": "THIRD-PARTY.txt",
+      "../../Scripts/meter_bridge.py": "meter_bridge.py"
+    },
+    "windows": {
+      "nsis": { "installMode": "currentUser", "languages": ["SimpChinese", "English"], "displayLanguageSelector": false }
+    }
+  }
+}

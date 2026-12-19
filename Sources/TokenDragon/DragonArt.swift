@@ -446,7 +446,7 @@ enum DragonArt {
         return cache
     }()
 
-    fileprivate static func sprite(stage: Int, pose: DragonPose, frame: Int, silhouette: Bool) -> CGImage {
+    static func sprite(stage: Int, pose: DragonPose, frame: Int, silhouette: Bool) -> CGImage {
         let stage = min(13,max(0,stage)), frame = frame & 31
         let key = "\(stage).\(pose.rawValue).\(frame).\(silhouette)" as NSString
         if let image = cache.object(forKey:key) { return image }

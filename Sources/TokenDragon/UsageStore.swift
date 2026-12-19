@@ -1,3 +1,5 @@
+#if DEBUG
+// Version 1 reference reader, used only for regression and migration tests.
 import Foundation
 import SQLite3
 import CryptoKit
@@ -192,3 +194,4 @@ final class UsageStore {
         return result
     }
 }
+#endif

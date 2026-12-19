@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import ServiceManagement
 import SwiftUI
 import AppKit
@@ -152,6 +153,30 @@ struct StatsView: View {
                 line("输出", totals.all.output)
             }
             InfoGroup {
+                Text("工具明细").bold()
+                ForEach(report.sources, id: \.source) { tool in
+                    Divider()
+                    HStack {
+                        Text(Tool.name(tool.source)).bold()
+                        Spacer()
+                        Text(tool.total == 0 ? "暂无用量" : tool.total.exact + " Token")
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                    }
+                    Text(tool.note).font(.system(size: 11)).foregroundStyle(.secondary)
+                    if tool.total > 0 {
+                        Text("今日 " + tool.today.compact + "   ·   Desktop " + tool.desktop.compact + "   ·   CLI " + tool.cli.compact)
+                            .font(.system(size: 11, design: .rounded)).foregroundStyle(.secondary)
+                    }
+                    ForEach(model.otherQuotas.filter { $0.source == tool.source }, id: \.window) { q in
+                        TimelineView(.periodic(from: .now, by: 1)) { time in
+                            QuotaLine(title: Tool.title(q.window), window: q.value, now: time.date, stale: !q.active(time.date))
+                        }
+                        Text(q.originName + " · " + DragonClock.clock(q.observedAt, includeDay: true))
+                            .font(.system(size: 10)).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            InfoGroup {
                 Text("成长记录").bold()
                 line("历史 Token × 50%", report.historical / 2)
                 line("新增 Token × 100%", report.total - report.historical)
@@ -167,6 +192,23 @@ struct StatsView: View {
 struct SettingsView: View {
     @ObservedObject var model: AppModel
 
+    private func selectSave(export: Bool) {
+        let panel: NSSavePanel = export ? NSSavePanel() : NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "tdsave") ?? .data]
+        if export {
+            panel.nameFieldStringValue = "TokenDragon-\(Int(Date().timeIntervalSince1970)).tdsave"
+            panel.message = "请使用新文件名，已有存档会保留。"
+        } else {
+            panel.message = "自动合并重叠记录，并保留合并前的进度。"
+            panel.prompt = "合并存档"
+        }
+        model.pickingFile?(true)
+        defer { model.pickingFile?(false) }
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.transfer(export ? "export" : "import", file: url)
+    }
+
     private func setting(_ name: String, isOn: Binding<Bool>) -> some View {
         HStack {
             Text(name)
@@ -178,7 +220,7 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             InfoGroup {
-                setting("监测 Codex 用量", isOn: Binding(get: { !model.paused }, set: { model.setPaused(!$0) }))
+                setting("监测本机用量", isOn: Binding(get: { !model.paused }, set: { model.setPaused(!$0) }))
                     .disabled(model.clearing)
                 setting("通过官方客户端刷新额度", isOn: $model.live).disabled(model.clearing)
                 setting("额度与进化浮窗", isOn: $model.alerts)
@@ -197,7 +239,7 @@ struct SettingsView: View {
                     Text(model.paused ? "已暂停" : model.updated.map { DragonClock.clock($0, includeDay: true) } ?? "等待导入")
                 }
                 HStack {
-                    Text("额度查询").foregroundStyle(.secondary)
+                    Text("Codex 额度").foregroundStyle(.secondary)
                     Spacer()
                     Text(model.paused ? "已暂停" : !model.live ? "仅本地" : model.checking ? "查询中…"
                          : model.offline ? "连接失败，保留最近快照" : model.snapshot?.isLive == true ? "已连接" : "等待查询")
@@ -207,11 +249,34 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             InfoGroup {
+                Text("成长存档").bold()
+                Text("手动在不同电脑间迁移。重叠区间只计一次，合并前自动备份一份进度。")
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("导出…") { selectSave(export: true) }
+                    Button("导入并合并…") { selectSave(export: false) }
+                    if model.report.backup {
+                        Button("恢复备份…") { model.confirmRestore.toggle() }
+                    }
+                }
+                if model.report.backup && model.confirmRestore {
+                    Text("将撤销最近一次合并和此后的进度。建议先导出当前存档。").foregroundStyle(.orange)
+                    HStack {
+                        Button("取消") { model.confirmRestore = false }
+                        Button("确认恢复") { model.confirmRestore = false; model.transfer("restore") }
+                    }
+                }
+                if let message = model.saveMessage { Text(message).foregroundStyle(Color.violet) }
+                if model.report.unresolved > 0 {
+                    Text("有 \(model.report.unresolved) 条记录时间冲突，重叠部分暂未计入经验。").foregroundStyle(.orange)
+                }
+            }.disabled(model.transferring || model.clearing)
+            InfoGroup {
                 Text("数据与隐私").bold()
-                Text("统计仅存本机。只提取日志计量信息，不解析对话正文或读取密钥。额度查询由 Codex 客户端联网完成。")
+                Text("统计仅存本机。只提取日志计量信息，不解析对话正文或读取密钥。额度查询可由 Codex 和 Antigravity 客户端联网完成。")
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if model.confirmClear {
-                    Text("清除本工具的经验、统计和提醒记录并暂停。Codex 原始文件不受影响，恢复监测后会重新定级。")
+                    Text("清除本工具的经验、统计和提醒记录并暂停。原始日志和外部存档不受影响，恢复监测后会重新定级。")
                         .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Button("取消") { model.confirmClear = false }
@@ -223,7 +288,7 @@ struct SettingsView: View {
                 }
             }
             HStack {
-                Text("TokenDragon  1.0").foregroundStyle(.secondary)
+                Text("TokenDragon  2.0 Preview").foregroundStyle(.secondary)
                 Spacer()
                 Button("退出 TokenDragon") { NSApp.terminate(nil) }.keyboardShortcut("q")
             }

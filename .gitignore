@@ -28,3 +28,15 @@ Preview/Local/
 *.mobileprovision
 *.key
 *.pem
+
+# Cargo / Tauri / generated art and release output
+target/
+node_modules/
+desktop/src-tauri/gen/
+desktop/src-tauri/icons/
+desktop/ui/art/
+dist/
+*.AppImage
+*.exe
+*.tdsave
+desktop/src-tauri/THIRD-PARTY.txt

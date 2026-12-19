@@ -1,3 +1,5 @@
+#if DEBUG
+// Version 1 reference reader, used only for regression and migration tests.
 import Foundation
 import Darwin
 import CryptoKit
@@ -217,3 +219,4 @@ final class UsageScanner {
         }
     }
 }
+#endif
