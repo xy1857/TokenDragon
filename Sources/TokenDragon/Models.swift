@@ -26,6 +26,11 @@ struct UsageReport: Codable, Equatable {
     var historical: Int64 = 0
     var estimated: Int64 = 0
     var latestLimits: LimitSnapshot? = nil
+    var sources: [ToolUsage] = []
+    var quotas: [ToolQuota] = []
+    var alerts: [ToolAlert] = []
+    var unresolved = 0
+    var backup = false
 
     var total: Int64 { desktop + cli }
     var experience: Int64 { historical / 2 + max(0, total - historical) }

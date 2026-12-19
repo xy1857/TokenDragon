@@ -10,15 +10,11 @@ extension LimitClient: QuotaSource, @unchecked Sendable {}
 
 private final class UsageReader: @unchecked Sendable {
     let queue = DispatchQueue(label: "local.tokendragon.usage", qos: .utility)
-    let root: URL
     let database: URL
-    private var store: UsageStore?
-    init(root: URL, database: URL) { self.root = root; self.database = database }
-    func open() throws -> UsageStore {
-        if let store { return store }
-        let opened = try UsageStore(root: root, database: database)
-        store = opened
-        return opened
+    let core: DragonCore
+    init(database: URL) {
+        self.database = database
+        core = DragonCore(directory: database.deletingLastPathComponent())
     }
 }
 
@@ -49,18 +45,17 @@ extension Reminder.Kind {
 final class AppModel: ObservableObject {
     nonisolated static let dataDirectory = FileManager.default.homeDirectoryForCurrentUser
         .appendingPathComponent("Library/Application Support/TokenDragon", isDirectory: true)
-    nonisolated static var codexRoot: URL {
-        if let path = ProcessInfo.processInfo.environment["CODEX_HOME"], path.hasPrefix("/") {
-            return URL(fileURLWithPath: path)
-        }
-        return FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".codex")
-    }
-
+    @Published var selectedTool = "codex"
+    @Published var saveMessage: String?
+    @Published private(set) var transferring = false
+    var pickingFile: ((Bool) -> Void)?
+    private var lastProviderCheck = Date.distantPast
     @Published var page = SectionPage.home {
-        didSet { confirmClear = false; viewedStage = nil }
+        didSet { confirmRestore = false; confirmClear = false; viewedStage = nil }
     }
     @Published var chartDays = 7
     @Published var viewedStage: Int?
+    @Published var confirmRestore = false
     @Published var confirmClear = false
     @Published private(set) var report = UsageReport()
     @Published private(set) var totals = UsageReport().summary(at: Date())
@@ -84,7 +79,7 @@ final class AppModel: ObservableObject {
         didSet {
             defaults.set(live, forKey: "live")
             if live { refresh(force: true) }
-            else { stopClient(); offline = false; useLog() }
+            else { stopClient(); DragonCore.cancel(); offline = false; useLog() }
         }
     }
     var growth: Growth { Growth(report.experience) }
@@ -107,10 +102,10 @@ final class AppModel: ObservableObject {
     private var introTask: Task<Void, Never>?
     private var transient: DragonPose?
 
-    init(defaults: UserDefaults = .standard, root: URL = AppModel.codexRoot,
+    init(defaults: UserDefaults = .standard,
          directory: URL = AppModel.dataDirectory) {
         self.defaults = defaults
-        reader = UsageReader(root: root, database: directory.appendingPathComponent("usage.sqlite"))
+        reader = UsageReader(database: directory.appendingPathComponent("usage.sqlite"))
         paused = defaults.bool(forKey: "paused")
         live = defaults.object(forKey: "live") as? Bool ?? true
         alerts = defaults.object(forKey: "alerts") as? Bool ?? true
@@ -124,9 +119,13 @@ final class AppModel: ObservableObject {
         let reader = reader
         guard FileManager.default.fileExists(atPath: reader.database.path) else { return }
         reader.queue.async { [weak self] in
-            guard let report = try? reader.open().cachedReport() else { return }
+            let result = Result { try reader.core.perform("cached") }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.paused, !self.clearing else { return }
+                guard case .success(let report) = result else {
+                    self.scanError = "本地进度读取失败，原数据已保留。"
+                    return
+                }
                 self.report = report
                 self.totals = report.summary(at: Date())
                 self.updated = self.defaults.object(forKey: "lastImport") as? Date
@@ -152,11 +151,12 @@ final class AppModel: ObservableObject {
     }
 
     func setPaused(_ value: Bool) {
-        guard !clearing else { return }
+        guard !clearing, !transferring else { return }
         paused = value
         defaults.set(value, forKey: "paused")
         if value {
             cancelFlag.cancel()
+            DragonCore.cancel()
             loading = false
             stopClient()
             momentTask?.cancel()
@@ -170,18 +170,19 @@ final class AppModel: ObservableObject {
     }
 
     func clear() {
-        guard !clearing else { return }
+        guard !clearing, !transferring else { return }
         setPaused(true)
         clearing = true
         let reader = reader
         reader.queue.async { [weak self] in
-            let result = Result { try reader.open().clear() }
+            let result = Result { try reader.core.perform("clear") }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.clearing = false
                 switch result {
                 case .success:
                     self.scanError = nil
+                    self.saveMessage = nil
                     self.report = UsageReport()
                     self.totals = self.report.summary(at: Date())
                     self.updated = nil
@@ -198,18 +199,20 @@ final class AppModel: ObservableObject {
 
     func shutdown() {
         cancelFlag.cancel()
+        DragonCore.cancel()
         stopClient()
         introTask?.cancel()
         momentTask?.cancel()
         dismissNotices?()
         // Allow the client's bounded cancellation/reaping path to complete before exiting.
         limitQueue.sync {}
+        reader.queue.sync {}
     }
 
     func refresh(force: Bool = false) {
         guard !paused else { return }
         let now = Date()
-        if force || now.timeIntervalSince(lastScan) > 8 { scan() }
+        if force || now.timeIntervalSince(lastScan) > 8 { scan(force: force || now.timeIntervalSince(lastProviderCheck) >= 60) }
         if live && (force || now.timeIntervalSince(lastCheck) > 60) { checkLimits() }
     }
 
@@ -217,7 +220,13 @@ final class AppModel: ObservableObject {
         let day = DragonClock.key(now)
         if day != lastDay { lastDay = day; totals = report.summary(at: now) }
         guard !paused else { return }
-        if now.timeIntervalSince(lastScan) >= 30 || lastScan > now { scan() }
+        let providerDue = live && otherQuotas.contains { q in
+            guard let reset = q.expires else { return false }
+            return reset <= now && lastProviderCheck < reset
+        }
+        if providerDue || now.timeIntervalSince(lastScan) >= 30 || lastScan > now {
+            scan(force: providerDue)
+        }
         let due = WindowKind.allCases.contains { kind in
             guard let reset = snapshot?[kind]?.resetsAt else { return false }
             return reset <= now && lastCheck < reset
@@ -237,16 +246,19 @@ final class AppModel: ObservableObject {
         updatePose()
     }
 
-    private func scan() {
-        guard !loading, !paused else { return }
+    private func scan(force: Bool = false) {
+        guard !loading, !paused, !transferring else { return }
         loading = true
         let flag = Progress(totalUnitCount: 1)
         cancelFlag = flag
         let now = Date()
         lastScan = now
+        let online = live && (force || now.timeIntervalSince(lastProviderCheck) >= 300 || now < lastProviderCheck)
+        if online { lastProviderCheck = now }
         let reader = reader
         reader.queue.async { [weak self] in
-            let result = Result { try reader.open().scan(now: now, shouldStop: { flag.isCancelled }) }
+            guard !flag.isCancelled else { return }
+            let result = Result { try reader.core.perform("scan", online: online) }
             DispatchQueue.main.async { [weak self] in
                 guard let self, !flag.isCancelled else { return }
                 self.loading = false
@@ -261,13 +273,18 @@ final class AppModel: ObservableObject {
 
     private func accept(_ value: UsageReport) {
         let previous = growth.stage
-        let delta = updated == nil ? 0 : value.total - report.total
+        let delta = updated == nil ? 0 : value.experience - report.experience
         report = value
         totals = value.summary(at: Date())
         updated = Date()
         defaults.set(updated, forKey: "lastImport")
         scanError = nil
         if !live || offline || snapshot == nil { useLog() }
+        for event in value.alerts where event.source != "codex" {
+            if event.kind == .full { flash(.restored, seconds: 5) }
+            if alerts { notice?(event.reminder) }
+        }
+        updatePose()
         if delta > 0, introStage == nil {
             if growth.stage > previous {
                 flash(.evolving, seconds: 3.5)
@@ -375,9 +392,52 @@ final class AppModel: ObservableObject {
         }
     }
 
+    var otherQuotas: [ToolQuota] { report.quotas.filter { $0.source != "codex" } }
+    func lowestRemaining(at now: Date) -> Int? {
+        let extra = otherQuotas.filter { $0.active(now) }.map { $0.value.remaining }
+        return (extra + [snapshot?.remaining(at: now)].compactMap { $0 }).min()
+    }
+
+    private func quotaPose() -> DragonPose? {
+        let now = Date()
+        let active = otherQuotas.filter { $0.active(now) }.compactMap { QuotaJournal.state($0.value, now: now) }
+        let kinds = active + [journal.currentState(now: now)].compactMap { $0 }
+        return [.charge, .rest, .low].first(where: kinds.contains)?.pose
+    }
+
+    func transfer(_ op: String, file: URL? = nil) {
+        guard !transferring, !clearing else { return }
+        transferring = true
+        saveMessage = "正在处理存档…"
+        let reader = reader
+        reader.queue.async { [weak self] in
+            let result = Result { try reader.core.perform(op, file: file) }
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.transferring = false
+                switch result {
+                case .success(let value):
+                    let gain = value.experience - self.report.experience
+                    self.report = value
+                    self.totals = value.summary(at: Date())
+                    if op == "export" { self.saveMessage = "已导出本机成长存档。" }
+                    else {
+                        self.updated = Date()
+                        self.defaults.set(self.updated, forKey: "lastImport")
+                        self.saveMessage = op == "import" ? "合并完成，新增 " + gain.exact + " EXP。" : "已恢复合并前的进度。"
+                    }
+                    self.scanError = nil
+                    self.updatePose()
+                case .failure(let error):
+                    self.saveMessage = (error as? DragonCore.Failure)?.errorDescription ?? "存档处理失败，请检查文件。"
+                }
+            }
+        }
+    }
+
     private func updatePose() {
         let next: DragonPose = paused ? .idle : (introStage != nil ? .evolving :
-                        (transient ?? journal.currentState(now: Date())?.pose ?? .idle))
+                        (transient ?? quotaPose() ?? .idle))
         if next != pose { pose = next }
     }
 }

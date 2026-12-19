@@ -4,6 +4,11 @@ import SwiftUI
 @main
 struct TokenDragonApp {
     @MainActor static func main() {
+        if CommandLine.arguments.contains("--self-test") {
+            guard DragonCore.selfTest() else { exit(1) }
+            print("TokenDragon self-test OK")
+            return
+        }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
         let delegate = DragonDelegate()
@@ -63,6 +68,9 @@ final class DragonDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             self.banners.enqueue(Banner(title: "进化成功", detail: "解锁第 \(stage + 1) 阶 · \(Growth.names[stage])",
                                         stage: stage, pose: .evolving, animated: self.model.motion))
         }
+        model.pickingFile = { [weak self] picking in
+            self?.panel.behavior = picking ? .applicationDefined : .transient
+        }
         model.dismissNotices = { [weak self] in self?.banners.clear() }
         let center = NSWorkspace.shared.notificationCenter
         center.addObserver(self, selector: #selector(wake), name: NSWorkspace.didWakeNotification, object: nil)
@@ -106,7 +114,7 @@ final class DragonDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.image = DragonArt.menuIcon(stage: model.stage, pose: model.pose, frame: index)
             lastImage = signature
         }
-        let label = model.paused ? " Ⅱ" : (model.snapshot?.remaining(at: now).map { " \($0)%" } ?? " —")
+        let label = model.paused ? " Ⅱ" : (model.lowestRemaining(at: now).map { " \($0)%" } ?? " —")
         if button.title != label { button.title = label }
         let tip = model.paused ? "TokenDragon · 已暂停" :
             "TokenDragon · Lv.\(model.growth.level) \(model.growth.name) · 今日 \(model.totals.today.total.compact) Token"
