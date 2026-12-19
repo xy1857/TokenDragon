@@ -1,20 +1,27 @@
-TokenDragon · 权利声明 / Notice of Rights
+TokenDragon · 个人使用许可与权利声明 / Personal Use License and Notice of Rights
+Copyright © 2026 xy1857. All rights reserved. 版权所有，保留所有权利。
 
-Copyright © 2026 xy1857. All rights reserved.
-版权所有，保留所有权利。
+个人可以免费在本人使用的设备上安装并运行权利人通过官方 GitHub Releases
+发布的未经修改的 TokenDragon 二进制程序和随附原版配套脚本，包括在个人日常工作中使用。
+本许可不包括组织部署、代为分发、转售、再许可或将程序作为服务提供给他人。
 
-本仓库公开展示 TokenDragon 的源码、像素美术、动画、图标、文档及其他项目内容。
-除适用法律或 GitHub 服务条款明确允许的范围外，未经权利人事先书面授权，
-不得使用、复制、修改、改编、再分发、再许可或将这些内容用于商业用途。
+仓库中的源码、美术、动画、图标与文档公开供查阅。公开展示不构成开源许可。
+除上述个人使用范围、适用法律或 GitHub 服务条款明确允许的行为外，复制、
+修改、改编、再分发及其他使用均须取得权利人事先书面授权。仓库的写入与
+合并权限由所有者管理。第三方组件依各自许可提供，其原有权利不受影响。
+在适用法律允许的范围内，程序按原样提供，不附带任何保证。
 
-公开展示不授予额外许可。对本仓库的写入与合并权限仅由仓库所有者管理。
+Individuals may install and run unmodified TokenDragon binaries and accompanying original helper scripts published by
+the rights holder through the official GitHub Releases on devices they use,
+free of charge, including in their day-to-day work. This permission does not
+cover organizational deployment, redistribution, resale, sublicensing or
+providing the application as a service to others.
 
-This repository makes the source code, pixel art, animations, icons,
-documentation and other TokenDragon project materials publicly visible.
-Except as expressly permitted by applicable law or the GitHub Terms of
-Service, no permission is granted to use, copy, modify, adapt, redistribute,
-sublicense or commercially exploit these materials without the rights
-holder's prior written authorization.
-
-Public visibility grants no additional license. The repository owner
-controls write and merge access to this repository.
+Source code, artwork, animation, icons and documentation are public for
+inspection. Public visibility grants no open-source license. Except for the
+personal use above and rights expressly granted by applicable law or the
+GitHub Terms of Service, copying, modification, adaptation, redistribution
+and other uses require prior written permission from the rights holder.
+The owner controls write and merge access. Third-party components retain
+their respective licenses and rights. To the extent allowed by applicable
+law, the software is provided as is, without warranty.
