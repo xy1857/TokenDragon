@@ -1,0 +1,30 @@
+# SwiftPM and Xcode
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+.DS_Store
+
+# Build products
+*.app/
+*.dSYM/
+*.zip
+*.dmg
+*.pkg
+*.iconset/
+
+# Local previews and user data
+Preview/Local/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.log
+*.jsonl
+.env
+.env.*
+*.p12
+*.mobileprovision
+*.key
+*.pem
