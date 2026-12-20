@@ -13,6 +13,27 @@
 | Antigravity CLI | 可选状态栏脚本接收会话累计输入、输出 | 官方 `agy usage --json` 或状态栏提供的剩余百分比 | 不读取编辑器内部数据库。仅当脚本收到明确的 Pro 或 Ultra 字段时识别对应档位。只提供剩余次数、金额时不换算百分比 |
 | Grok Build | `~/.grok/sessions` 下的 `usage.json`，支持 `GROK_HOME`。编辑器导出的兼容 CSV 也可放入 `~/.tokendragon/grok/` | 暂无 | 仅统计有结束时间、轮次、总量且未标为不完整的 CLI 轮次。范围限编程工具 |
 
+## 如何核对用量
+
+- **原始累计**包括已核实的计量记录和标明的历史估算。每款工具首次取得用量时建立独立的历史分界。历史包括分界前可核实的记录，也包括缺失明细时纳入的估算。
+- **计入用量与经验**使用同一个本机比例。应用先去重，将各工具的历史总量合并后乘以所选比例，向下取整，再加上全部新增用量。比例按 1% 调整，预选 50%。设为 0% 后原始记录仍在，可以重新计入。
+- **按日查看**只包含有日期、可核实的记录。今天、本周、本月和 7 天或 30 天趋势均按上海时间计算，周一开始新的一周。悬停每日柱可查看按客户端和按编程工具拆分的两组数字，两组描述同一批记录，不能相加。
+- **额度**由上游提供。悬停额度条时展示的「该工具今日实测」来自本机计量，统计日期与上游的额度周期可能不同。只有额度快照时不会产生经验，也无法根据百分比反推出精确 Token 数。
+
+## 换机与语言
+
+Preview 2 可导入 v2 和 v3 存档，新导出的 v3 仅含账本和最高解锁阶段。升级时建议保留旧存档。旧版没有记录图鉴历史最高阶段，导入时按原 50% 规则推算可还原的形态。新版合并后按目标电脑的比例折算，保留已解锁形态。恢复用量备份也会保留图鉴和当前比例。手动清空本地统计会重置二者。
+
+默认跟随系统语言，也可选择简体中文或 English。选择保存在当前电脑。切换语言不改变计量日期、工具分界和额度重置时间。Linux 建议使用支持 StatusNotifierItem 的桌面或扩展。托盘不显示提示时可打开托盘菜单查看摘要，找不到图标时可再次启动应用打开窗口。
+
+## English · Usage and migration
+
+Each tool establishes its own history cutoff when it first reports usage. TokenDragon combines deduplicated history across tools, applies one percentage for this computer, rounds down once, and adds new usage in full. This value drives both the counted total and EXP. The default is 50%. Choosing 0% preserves all raw records.
+
+Daily, weekly, monthly and trend views use verified dated records in Shanghai time. Weeks start on Monday. Hover over a bar to compare clients or tools. Both breakdowns cover the same tokens. A provider's quota window may cover a different period than the local daily count. Quota snapshots alone never add EXP.
+
+Preview 2 imports v2 and v3 saves. It exports v3 with ledger data and the highest unlocked stage. Older saves only support reconstructing the stage implied by the old 50% rate. The destination keeps its own percentage and language. Changing language leaves usage and quota times unchanged.
+
 ## 三端验证矩阵
 
 表内是各系统的接入条件和应验证的行为。共享采集器使用合成样本验证，未逐一登录第三方账号或实测所有客户端版本，无法保证某个版本或套餐一定支持。即使安装包通过启动自检，仍需按实际版本确认数据。
@@ -100,7 +121,6 @@ Windows 上可根据本机 Python 启动器将命令改成 `py -3 \"C:/Tools/met
 
 ## 计量与隐私边界
 
-- 每个工具第一次成功获取用量时建立各自的历史分界。历史 Token 折半，分界后的新增用量按 1 比 1 增长。仅有额度快照不会产生经验。
 - 本地 JSONL 文件可能同时包含对话和用量。采集器会扫描文件字节并跳过无关字段，只提取计量所需字段，不保存消息正文。会话标识、消息标识和路径使用摘要。Cursor 与 Grok 的原始 CSV 仍可能含有个人信息，请妥善保管。
 - 账本按来源、标识与计数区间去重。不同来源没有统一请求 ID 时无法保证识别同一次底层 API 调用。会话来源或计数口径依上游字段而定，汇总用于个人趋势跟踪，不宜用作账单。
-- 验证使用隔离临时目录和合成样本。可在仓库根目录执行 `cargo test --manifest-path core/Cargo.toml collect::`。这些测试不代表已验证每个版本、登录账号和操作系统的全部真实数据。
+- 验证使用隔离临时目录和合成样本。可在仓库根目录执行 `cargo test --locked --manifest-path core/Cargo.toml` 检查计量、历史比例和存档迁移。真实账号、托盘与悬停行为仍取决于具体软件版本和桌面环境。
