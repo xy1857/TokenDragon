@@ -13,13 +13,6 @@ enum Tool {
     static let names = ["codex": "Codex", "claude": "Claude Code", "opencode": "OpenCode",
                         "cursor": "Cursor", "antigravity": "Antigravity", "grok": "Grok Build"]
     static func name(_ source: String) -> String { names[source] ?? source }
-    static func title(_ window: String) -> String {
-        switch window {
-        case "5h": return "5 小时额度"
-        case "7d": return "每周额度"
-        default: return window
-        }
-    }
 }
 
 struct ToolUsage: Codable, Equatable {
@@ -36,13 +29,6 @@ struct ToolQuota: Codable, Equatable {
     var observedAt: Date { Date(timeIntervalSince1970: observed) }
     var expires: Date? { reset > 0 ? Date(timeIntervalSince1970: reset) : nil }
     var value: LimitWindow { LimitWindow(remaining: Int(remaining.rounded(.down)), resetsAt: expires) }
-    var originName: String {
-        switch origin {
-        case "client", "agy": return "客户端快照"
-        case "bridge": return "状态栏快照"
-        default: return "本地快照"
-        }
-    }
     func active(_ now: Date) -> Bool {
         expires.map { $0 > now } ?? (now.timeIntervalSince(observedAt) < 1800)
     }
@@ -51,9 +37,9 @@ struct ToolQuota: Codable, Equatable {
 struct ToolAlert: Codable, Equatable {
     let source, window: String
     let kind: Reminder.Kind
-    var reminder: Reminder {
+    func reminder(_ language: Language) -> Reminder {
         Reminder(window: window == "7d" ? .weekly : .fiveHour, kind: kind,
-                 label: Tool.name(source) + " · " + Tool.title(window) + " ")
+                 label: Tool.name(source) + " · " + language.title(window) + language(" ", ""))
     }
 }
 
@@ -63,6 +49,8 @@ struct DragonCore {
         let op: String
         let online: Bool
         let path: String?
+        let language: String
+        let historyPercent: Int?
     }
     private struct Status: Decodable {
         let ok: Bool
@@ -70,11 +58,13 @@ struct DragonCore {
     }
     struct Failure: LocalizedError { let errorDescription: String? }
 
-    func perform(_ operation: String, online: Bool = false, file: URL? = nil) throws -> UsageReport {
-        let bytes = try JSONEncoder().encode(Request(op: operation, online: online, path: file?.path))
+    func perform(_ operation: String, online: Bool = false, file: URL? = nil,
+                 language: Language = LanguageChoice.system.resolve(), historyPercent: Int? = nil) throws -> UsageReport {
+        let bytes = try JSONEncoder().encode(Request(op: operation, online: online, path: file?.path,
+                                                     language: language.rawValue, historyPercent: historyPercent))
         let call = String(decoding: bytes, as: UTF8.self)
         guard let raw = directory.path.withCString({ dir in call.withCString { coreRequest(dir, $0) } }) else {
-            throw Failure(errorDescription: "无法启动本地统计引擎")
+            throw Failure(errorDescription: language("无法启动本地统计引擎", "Unable to start the usage engine."))
         }
         defer { releaseResponse(raw) }
         let data = Data(bytes: raw, count: strlen(raw))

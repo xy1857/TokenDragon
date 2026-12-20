@@ -16,6 +16,7 @@ struct DailyUsage: Codable, Equatable {
     var day: String
     var desktop: TokenBreakdown
     var cli: TokenBreakdown
+    var tools: [String: Int64] = [:]
     var combined: TokenBreakdown { desktop + cli }
 }
 
@@ -33,7 +34,26 @@ struct UsageReport: Codable, Equatable {
     var backup = false
 
     var total: Int64 { desktop + cli }
-    var experience: Int64 { historical / 2 + max(0, total - historical) }
+    var historyPercent = 50
+    var historyConfirmed = false
+    var highestStage = 0
+    var coreExperience: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case days, desktop, cli, historical, estimated, latestLimits, sources, quotas, alerts, unresolved, backup
+        case historyPercent, historyConfirmed, highestStage
+        case coreExperience = "experience"
+    }
+
+    var newTokens: Int64 { max(0, total - historical) }
+    var experience: Int64 { coreExperience ?? preview(at: historyPercent) }
+    var creditedHistory: Int64 { experience - newTokens }
+
+    /// Only the draft and synthetic fixtures use local math. Committed totals come from Rust.
+    func preview(at percent: Int) -> Int64 {
+        let weight = Int64(min(100, max(0, percent)))
+        return newTokens + (historical / 100) * weight + (historical % 100) * weight / 100
+    }
 
     func summary(at now: Date) -> UsageSummary {
         UsageSummary(report: self, at: now)
@@ -57,10 +77,10 @@ enum DragonClock {
         return (includeDay ? "\(c.month!)/\(c.day!) " : "") +
             String(format: "%02d:%02d", c.hour!, c.minute!)
     }
-    static func countdown(_ interval: TimeInterval) -> String {
-        if interval <= 0 { return "等待确认" }
+    static func countdown(_ interval: TimeInterval, language: Language = .zh) -> String {
+        if interval <= 0 { return language("等待确认", "Pending") }
         let s = Int(ceil(interval))
-        return (s >= 86400 ? "\(s / 86400)天 " : "") + String(format: "%02d:%02d:%02d", (s / 3600) % 24, (s / 60) % 60, s % 60)
+        return (s >= 86400 ? "\(s / 86400)" + language("天 ", "d ") : "") + String(format: "%02d:%02d:%02d", (s / 3600) % 24, (s / 60) % 60, s % 60)
     }
 }
 

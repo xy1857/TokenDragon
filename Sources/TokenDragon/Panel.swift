@@ -17,14 +17,35 @@ struct DragonPanel: View {
     @ObservedObject var model: AppModel
     @Environment(\.colorScheme) private var scheme
     var height: CGFloat = 606
+    @StateObject var hints = HintSelection()
     var body: some View {
-        VStack(spacing: 0) {
+        Group {
+            if model.needsSetup {
+                HistoryWelcome(model: model)
+            } else {
+                pages
+            }
+        }
+        .frame(width: 360, height: height)
+        .background(scheme == .dark ? Color(rgb: 0x191925) : Color(rgb: 0xf8f8fd))
+        .font(.system(size: 12)).tint(Color.violet)
+        .environmentObject(hints)
+        .usageHintOverlay()
+        .onChange(of: model.page) { _, _ in hints.clear() }
+        .onChange(of: model.panelVisible) { _, _ in hints.clear() }
+        .onChange(of: model.selectedTool) { _, _ in hints.clear() }
+        .onChange(of: model.chartDays) { _, _ in hints.clear() }
+    }
+
+    private var pages: some View {
+        let l = model.language
+        return VStack(spacing: 0) {
             if model.page == .home {
                 HomeView(model: model)
             } else {
                 HStack(spacing: 10) {
-                    IconButton(icon: "chevron.left", help: "返回概览") { model.page = .home }
-                    Text(model.page.rawValue).font(.system(size: 17, weight: .bold))
+                    IconButton(icon: "chevron.left", help: l("返回概览", "Back to overview")) { model.page = .home }
+                    Text(l.page(model.page)).font(.system(size: 17, weight: .bold))
                     Spacer()
                     Image(systemName: model.page.icon).foregroundStyle(Color.violet)
                 }
@@ -54,7 +75,7 @@ struct DragonPanel: View {
                     } label: {
                         VStack(spacing: 4) {
                             Image(systemName: page.icon).font(.system(size: 14))
-                            Text(page.rawValue).font(.system(size: 10, weight: active ? .semibold : .medium))
+                            Text(l.page(page)).font(.system(size: 10, weight: active ? .semibold : .medium))
                         }
                         .foregroundStyle(active ? Color.violet : Color.secondary)
                         .frame(maxWidth: .infinity, minHeight: 48).contentShape(Rectangle())
@@ -62,9 +83,6 @@ struct DragonPanel: View {
                 }
             }.padding(.horizontal, 5).frame(height: 54)
         }
-        .frame(width: 360, height: height)
-        .background(scheme == .dark ? Color(rgb: 0x191925) : Color(rgb: 0xf8f8fd))
-        .font(.system(size: 12)).tint(Color.violet)
     }
 }
 
@@ -154,16 +172,20 @@ private struct NightSky: View {
 private struct HomeView: View {
     @ObservedObject var model: AppModel
     var body: some View {
+        let l = model.language
         VStack(spacing: 0) {
             Hero(model: model)
             VStack(spacing: 0) {
                 HStack(spacing: 18) {
-                    Metric(title: "今日消耗", value: model.totals.today.total, icon: "bolt.fill",
-                           color: Color(rgb: 0xe69a33), waiting: model.updated == nil)
+                    Metric(title: l.today, value: model.totals.today.total, icon: "bolt.fill",
+                           color: Color(rgb: 0xe69a33), waiting: !model.hasUsage)
+                        .usageHint(.today(model.totals.today, l))
                     Divider().frame(height: 30)
-                    Metric(title: model.report.estimated > 0 ? "累计消耗 · 含估算" : "累计消耗",
-                           value: model.report.total, icon: "square.stack.3d.up.fill",
-                           color: .violet, waiting: model.updated == nil)
+                    Metric(title: model.report.estimated > 0 && model.report.historyPercent > 0
+                           ? l("累计消耗 · 含估算", "Counted · incl. est.") : l.counted,
+                           value: model.report.experience, icon: "square.stack.3d.up.fill",
+                           color: .violet, waiting: !model.hasUsage)
+                        .usageHint(.counted(model.report, l))
                 }
                 .padding(.horizontal, 2).frame(height: 67)
                 Divider()
@@ -182,16 +204,16 @@ private struct HomeView: View {
                     Text(issue).font(.system(size: 12)).foregroundStyle(.orange).frame(maxWidth: .infinity, minHeight: 62)
                 } else {
                     HStack {
-                        Text("最近 7 天").font(.system(size: 13, weight: .semibold))
+                        Text(l("最近 7 天", "Last 7 days")).font(.system(size: 13, weight: .semibold))
                         Spacer()
                         Button { model.page = .stats } label: {
                             HStack(spacing: 4) {
-                                Text(model.totals.last30.suffix(7).reduce(Int64(0)) { $0 + $1.combined.total }.compact + " Token")
+                                Text(model.totals.last30.suffix(7).reduce(Int64(0)) { $0 + $1.combined.total }.compact + l.tokenUnit)
                                 Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold))
                             }
                         }.buttonStyle(.plain).foregroundStyle(.secondary).font(.system(size: 11))
                     }
-                    UsageChart(rows: Array(model.totals.last30.suffix(7))).frame(minHeight: 42, maxHeight: 69)
+                    UsageChart(rows: Array(model.totals.last30.suffix(7)), language: l).frame(minHeight: 42, maxHeight: 69)
                         .padding(.top, 6)
                 }
                 Spacer(minLength: 10)
@@ -204,6 +226,7 @@ private struct HomeView: View {
 private struct Hero: View {
     @ObservedObject var model: AppModel
     var body: some View {
+        let l = model.language
         let g = model.growth
         let stage = model.stage
         let progress = model.introStage.map { Double($0) / Double(max(1, g.stage)) } ?? g.progress
@@ -213,15 +236,15 @@ private struct Hero: View {
                 Text("TokenDragon").font(.system(size: 15, weight: .bold, design: .rounded))
                 Spacer()
                 if model.introStage != nil {
-                    Button("跳过") { model.skipIntro() }.buttonStyle(.plain).padding(.trailing, 4)
+                    Button(l("跳过", "Skip")) { model.skipIntro() }.buttonStyle(.plain).padding(.trailing, 4)
                 } else if model.paused {
-                    Button("已暂停 · 继续") { model.setPaused(false) }.buttonStyle(.plain).disabled(model.clearing)
+                    Button(l("已暂停 · 继续", "Resume")) { model.setPaused(false) }.buttonStyle(.plain).disabled(model.clearing)
                 } else if model.checking || model.loading {
                     ProgressView().controlSize(.small).tint(.white)
                 }
-                IconButton(icon: "arrow.clockwise", help: "刷新用量和额度") { model.refresh(force: true) }
+                IconButton(icon: "arrow.clockwise", help: l("刷新用量和额度", "Refresh usage and quotas")) { model.refresh(force: true) }
                     .disabled(model.paused || model.checking || model.loading)
-                IconButton(icon: "gearshape", help: "设置") { model.skipIntro(); model.syncLoginState(); model.page = .settings }
+                IconButton(icon: "gearshape", help: l.page(.settings)) { model.skipIntro(); model.syncLoginState(); model.page = .settings }
             }.padding(.horizontal, 14).padding(.top, 9)
             DragonSprite(stage: stage, pose: model.pose, animated: model.motion && model.panelVisible && !model.paused)
                 .frame(width: 130, height: 110)
@@ -237,23 +260,29 @@ private struct Hero: View {
                     .font(.system(size: 12, weight: .heavy, design: .rounded))
                     .padding(.horizontal, 7).padding(.vertical, 2)
                     .background(Color(rgb: 0x6556c5), in: Capsule())
-                Text(Growth.names[stage]).font(.system(size: 17, weight: .bold))
+                Text(l.names[stage]).font(.system(size: 17, weight: .bold))
             }
-            HStack(spacing: 8) {
-                Meter(value: progress, color: Color(rgb: 0xb699ff), background: Color.white.opacity(0.14))
-                    .animation(.easeInOut(duration: 0.55), value: progress)
-                Text("\(Int(progress * 100))%").font(.system(size: 11, weight: .bold, design: .rounded))
-            }.padding(.horizontal, 40).padding(.top, 7)
-            Text(status).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
-                .padding(.top, 3).padding(.bottom, 12).help("当前经验 \(g.xp.exact) EXP")
+            VStack(spacing: 3) {
+                HStack(spacing: 8) {
+                    Meter(value: progress, color: Color(rgb: 0xb699ff), background: Color.white.opacity(0.14))
+                    Text("\(Int(progress * 100))%").font(.system(size: 11, weight: .bold, design: .rounded))
+                }.padding(.horizontal, 40).padding(.top, 7)
+                Text(status).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.75))
+                    .padding(.bottom, 12)
+            }.usageHint(.growth(g, l))
         }
         .foregroundStyle(.white).environment(\.colorScheme, .dark).background(NightSky())
     }
     private var status: String {
-        if model.updated == nil { return model.paused ? "已暂停监测" : model.loading ? "正在导入历史用量…" : "等待本机数据" }
-        if model.introStage != nil { return "正在吸收历史经验…" }
-        if model.pose == .evolving { return "进化成功 · 解锁新形态" }
-        return model.growth.level == 1000 ? "已满级 · 经验仍在累积" : "距升级还需 \(model.growth.next.compact) EXP"
+        let l = model.language
+        if !model.hasUsage {
+            return model.paused ? l.paused : model.loading ? l("正在导入历史用量…", "Loading usage…") : l("等待本机数据", "Waiting for data")
+        }
+        if model.introStage != nil { return l("正在吸收历史经验…", "Absorbing past EXP…") }
+        if model.pose == .evolving { return l("进化成功 · 解锁新形态", "Evolution complete") }
+        if model.growth.level == 1000 { return l("已满级 · 经验仍在累积", "Max level · Still gaining EXP") }
+        let left = model.growth.next.compact
+        return l("距升级还需 \(left) EXP", "\(left) EXP to next level")
     }
 }
 
@@ -270,10 +299,10 @@ struct Metric: View {
                 Text(title).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
             }
             Text(waiting ? "—" : value.compact).font(.system(size: 21, weight: .bold, design: .rounded))
+                .lineLimit(1).minimumScaleFactor(0.65)
                 .contentTransition(.numericText())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .help(waiting ? "等待数据" : value.exact + " Token")
     }
 }
 
@@ -285,17 +314,21 @@ struct QuotaCard: View {
     private var quotas: [ToolQuota] {
         model.otherQuotas.filter { $0.source == selected }.sorted { $0.window < $1.window }
     }
+    private var l: Language { model.language }
+    private var today: Int64? { model.totals.last30.last?.tools[selected] }
     private var source: String {
         if selected != "codex" {
             if let q = quotas.max(by: { $0.observed < $1.observed }) {
-                return (model.paused ? "已暂停" : q.originName) + " · " +
+                return (model.paused ? l.paused : l.origin(q.origin)) + " · " +
                     DragonClock.clock(q.observedAt, includeDay: DragonClock.key(q.observedAt) != DragonClock.key(now))
             }
-            return "暂无额度快照"
+            return l("暂无额度快照", "No snapshot")
         }
-        guard let snap = model.snapshot else { return model.checking ? "查询中…" : "暂无额度快照" }
+        guard let snap = model.snapshot else { return model.checking ? l("查询中…", "Checking…") : l("暂无额度快照", "No snapshot") }
         let stale = now.timeIntervalSince(snap.observedAt) > 600
-        let label = model.paused ? "已暂停" : (snap.isLive ? (stale || model.offline || !model.live ? "上次查询" : "官方客户端") : "本地快照")
+        let label = model.paused ? l.paused : (snap.isLive
+            ? (stale || model.offline || !model.live ? l("上次查询", "Last check") : l("官方客户端", "Client"))
+            : l.origin("log"))
         return label + " · " + DragonClock.clock(snap.observedAt, includeDay: DragonClock.key(snap.observedAt) != DragonClock.key(now))
     }
 
@@ -316,28 +349,36 @@ struct QuotaCard: View {
                     }.foregroundStyle(Color.violet)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                Text("剩余额度").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                Text(l("剩余额度", "Remaining")).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                 Spacer()
                 Text(source).font(.system(size: 10)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
             }
             if selected == "codex" {
                 ForEach(WindowKind.allCases, id: \.self) { kind in
-                    QuotaLine(title: kind.title, window: model.snapshot?[kind], now: now, teal: kind == .fiveHour)
+                    QuotaLine(language: l, tool: selected, today: today, observed: model.snapshot?.observedAt,
+                              title: kind == .fiveHour ? l.fiveHours : l.weekly,
+                              window: model.snapshot?[kind], now: now, teal: kind == .fiveHour)
                 }
             } else if selected == "claude" {
                 ForEach(["5h", "7d"], id: \.self) { key in
                     let quota = quotas.first { $0.window == key }
-                    QuotaLine(title: Tool.title(key), window: quota?.value, now: now,
+                    QuotaLine(language: l, tool: selected, today: today, observed: quota?.observedAt,
+                              title: l.title(key), window: quota?.value, now: now,
                               teal: key == "5h", stale: quota?.active(now) == false)
                 }
             } else {
                 VStack(spacing: 9) {
                     ForEach(quotas.prefix(2), id: \.window) { q in
-                        QuotaLine(title: Tool.title(q.window), window: q.value, now: now,
+                        QuotaLine(language: l, tool: selected, today: today, observed: q.observedAt,
+                                  title: l.title(q.window), window: q.value, now: now,
                                   teal: q == quotas.first, stale: !q.active(now))
                     }
                     if quotas.count < 2 {
-                        if quotas.isEmpty { Text("暂无数据").foregroundStyle(.secondary) }
+                        if quotas.isEmpty {
+                            Text(l.noData).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                                .usageHint(.quota(selected, title: l("额度", "Quota"), window: nil, observed: nil,
+                                                  expired: false, today: today, language: l))
+                        }
                         if let usage = model.report.sources.first(where: { $0.source == selected }) {
                             Text(usage.note).foregroundStyle(.secondary).font(.system(size: 11))
                         }
@@ -349,6 +390,10 @@ struct QuotaCard: View {
 }
 
 struct QuotaLine: View {
+    let language: Language
+    let tool: String
+    let today: Int64?
+    let observed: Date?
     let title: String
     let window: LimitWindow?
     let now: Date
@@ -361,19 +406,21 @@ struct QuotaLine: View {
         let color: Color = left < 20 ? .orange : (teal ? Color(rgb: 0x259e93) : .violet)
         VStack(spacing: 5) {
             HStack(spacing: 5) {
-                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).help(title)
-                if let seconds, !expired, let reset = window?.resetsAt {
-                    Text(DragonClock.countdown(seconds)).font(.system(size: 11).monospacedDigit())
-                        .foregroundStyle(.secondary).fixedSize().help("重置时间 " + DragonClock.clock(reset, includeDay: true))
+                Text(title).font(.system(size: 12, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                if let seconds, !expired {
+                    Text(DragonClock.countdown(seconds, language: language)).font(.system(size: 11).monospacedDigit())
+                        .foregroundStyle(.secondary).fixedSize()
                 }
                 Spacer()
                 if window == nil || expired {
-                    Text(expired ? "待确认重置" : "暂无数据").foregroundStyle(.secondary).font(.system(size: 11)).fixedSize()
+                    Text(expired ? language("待确认重置", "Pending reset") : language.noData).foregroundStyle(.secondary).font(.system(size: 11)).fixedSize()
                 } else {
                     Text("\(left)%").foregroundStyle(color).font(.system(size: 13, weight: .bold, design: .rounded)).fixedSize()
                 }
             }
             Meter(value: expired ? 0 : Double(left) / 100, color: color)
         }
+        .usageHint(.quota(tool, title: title, window: window, observed: observed, expired: expired,
+                          today: today, language: language))
     }
 }

@@ -2,7 +2,6 @@ import Foundation
 
 enum WindowKind: String, CaseIterable, Codable {
     case fiveHour, weekly
-    var title: String { self == .fiveHour ? "5 小时额度" : "每周额度" }
 }
 
 extension LimitSnapshot {
@@ -20,22 +19,6 @@ struct Reminder: Equatable {
     var window: WindowKind
     var kind: Kind
     var label: String? = nil
-    var title: String {
-        switch kind {
-        case .low: return "小龙有点累了"
-        case .rest: return "小龙进入休息状态"
-        case .charge: return "小龙正在蓄力"
-        case .full: return "满血复活！"
-        }
-    }
-    var detail: String {
-        switch kind {
-        case .low: return (label ?? window.title) + "剩余不足 20%"
-        case .rest: return (label ?? window.title) + "将在 30 分钟内重置"
-        case .charge: return (label ?? window.title) + "将在 10 分钟内重置"
-        case .full: return (label ?? window.title) + "已确认恢复至 100%"
-        }
-    }
 }
 
 struct QuotaJournal: Codable {

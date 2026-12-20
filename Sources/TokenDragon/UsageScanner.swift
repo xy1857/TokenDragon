@@ -98,6 +98,7 @@ struct UsageLedger: Codable, Equatable {
             if span.historical { history += counted.total - covered }
             var entry = days[span.day] ?? DailyUsage(day: span.day, desktop: .init(), cli: .init())
             if cli { entry.cli = entry.cli + counted } else { entry.desktop = entry.desktop + counted }
+            entry.tools["codex", default: 0] += counted.total
             days[span.day] = entry
         }
         result.historical += history
