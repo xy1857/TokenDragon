@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import {
-  compact, countdown, dayKey, exact, levels, names, poses, progress,
+  compact, countdown, dayKey, exact, levels, historyPreview, names, poses, progress,
   quotaRows, quotaState, tools, totals,
 } from "../ui/model.mjs";
 
@@ -78,4 +78,18 @@ test("level boundaries, capped XP and display strings", () => {
   assert.equal(compact(10862000000), "10.86B");
   assert.equal(exact(1234567), "1,234,567");
   assert.equal(compact(null), "—");
+});
+
+test("history preview rounds down once and stays exact near the ledger bound", () => {
+  const report = {total:11000001,historical:10000001};
+  for (const percent of [0,37,50,100]) {
+    assert.equal(historyPreview(report,percent).experience, 1000000 + percent*100000 + (percent===100 ? 1 : 0));
+  }
+  assert.equal(historyPreview({total:8999999999999999,historical:8999999999999999},37).experience,3329999999999999);
+  assert.equal(historyPreview(report,100).level,25);
+  assert.equal(historyPreview(report,20).stage,1);
+  assert.throws(() => historyPreview(report,100.2),RangeError);
+  assert.throws(() => historyPreview(report,-1),RangeError);
+  assert.equal(countdown(0,"en"),"Awaiting reset");
+  assert.equal(countdown(86400,"en"),"1d 00:00:00");
 });
