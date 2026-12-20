@@ -25,84 +25,104 @@
         <canvas id="skyline" aria-hidden="true" width="220" height="116"></canvas>
         <header>
           <strong><span class="sparkle">✦</span> TokenDragon</strong>
-          <button id="skip" hidden>跳过</button>
-          <button id="resume" hidden>已暂停 · 继续</button>
-          <button class="circle" id="refreshBtn" title="立即刷新" aria-label="立即刷新"><svg><use href="#refresh"/></svg></button>
-          <button class="circle" data-page="settings" title="设置" aria-label="设置"><svg><use href="#gear"/></svg></button>
+          <button id="skip" hidden><span data-i="skip">跳过</span></button>
+          <button id="resume" hidden><span data-i="resume">已暂停 · 继续</span></button>
+          <button class="circle" id="refreshBtn" title="立即刷新" data-aria="refresh" aria-label="立即刷新"><svg><use href="#refresh"/></svg></button>
+          <button class="circle" data-page="settings" title="设置" data-aria="settings" aria-label="设置"><svg><use href="#gear"/></svg></button>
         </header>
         <div id="dragon" class="dragon"><span id="gain"></span></div>
         <h1><small id="level">Lv.1</small><span id="stage">龙蛋</span></h1>
-        <div class="xp"><div class="meter"><i id="xpBar"></i></div><b id="percent"></b></div>
+        <div class="xp" tabindex="0"><div class="meter"><i id="xpBar"></i></div><b id="percent"></b></div>
         <span id="nextLevel">正在读取本机统计…</span>
       </div>
       <div class="panel">
         <div class="metrics">
-          <div><span><svg class="gold"><use href="#bolt"/></svg>今日消耗</span><strong id="today">—</strong></div>
-          <div><span><svg class="violet"><use href="#stack"/></svg><span id="totalLabel">累计消耗</span></span><strong id="all">—</strong></div>
+          <div id="dailyMetric" tabindex="0"><span><svg class="gold"><use href="#bolt"/></svg><span data-i="today">今日消耗</span></span><strong id="today">—</strong></div>
+          <div id="totalMetric" tabindex="0"><span><svg class="violet"><use href="#stack"/></svg><span id="totalLabel">累计消耗</span></span><strong id="all">—</strong></div>
         </div>
         <section class="quota">
           <div class="row">
-            <select id="source" aria-label="选择编程工具"></select>
+            <select id="source" data-aria="source" aria-label="选择编程工具"></select>
             <span id="quotaTime" class="hint"></span>
           </div>
           <div id="windows"></div>
           <p class="hint" id="note"></p>
         </section>
         <section class="trend">
-          <button class="row" data-page="stats">最近 7 天<span class="hint" id="seven"></span><svg><use href="#next"/></svg></button>
+          <button class="row" data-page="stats"><span data-i="seven">最近 7 天</span><span class="hint" id="seven"></span><svg><use href="#next"/></svg></button>
           <div id="miniGraph" class="graph"></div>
         </section>
       </div>
     </section>
     <section id="details" hidden>
-      <header><button class="circle" data-page="overview" aria-label="返回概览"><svg><use href="#back"/></svg></button><h2></h2></header>
+      <header><button class="circle" data-page="overview" data-aria="back" aria-label="返回概览"><svg><use href="#back"/></svg></button><h2></h2></header>
       <section id="gallery" class="panel">
         <div class="card collection"><div id="selectedDragon" class="dragon"></div><div><h3></h3><p></p><small></small></div></div>
         <div id="collectionGrid"></div>
-        <button class="action" id="replay">重播进化动画</button>
+        <button class="action" id="replay"><span data-i="replay">重播进化动画</span></button>
       </section>
       <section id="stats" class="panel">
         <div class="metrics" id="periods"></div>
         <div class="card">
-          <div class="row">用量趋势 <div class="switch"><button id="week">7 天</button><button id="month">30 天</button></div></div>
+          <div class="row"><span data-i="trend">用量趋势</span> <div class="switch"><button id="week"><span data-i="week">7 天</span></button><button id="month"><span data-i="month">30 天</span></button></div></div>
           <div class="graph" id="graph"></div>
           <p class="hint" id="periodTotal"></p>
         </div>
-        <div class="card"><div class="row">工具明细<span class="hint">今日 / 累计 Token</span></div><div id="tools"></div></div>
+        <div class="card"><div class="row"><span data-i="tools">工具明细</span><span class="hint"><span data-i="raw">今日 / 累计 Token</span></span></div><div id="tools"></div></div>
         <div class="card" id="numbers"></div>
-        <p class="hint">按上海时间统计，周一开始新的一周。每日用量只包含可核实的明细。缓存已计入输入。</p>
+        <p class="hint"><span data-i="dayRule">按上海时间统计，周一开始新的一周。每日用量只包含可核实的明细。缓存已计入输入。</span></p>
       </section>
       <section id="settings" class="panel">
+        <div class="card options"><label class="language"><span data-i="language"></span><select><option value="system" data-i="system"></option><option value="zh">简体中文</option><option value="en">English</option></select></label>
+          <button class="line" id="adjustHistory"><span data-i="history"></span><strong></strong></button>
+        </div>
         <div class="card" id="preferences"></div>
         <div class="card">
-          <div class="row">监测状态<span id="lastCheck" class="hint"></span></div>
-          <p class="hint">每 30 秒检查本机用量，每 5 分钟按需查询额度。暂停后停止读取，恢复后补计仍可用的记录。</p>
-          <p class="hint">关闭窗口后可从系统托盘或再次启动应用打开面板。</p>
-          <p class="hint">统计仅存本机。仅提取计量信息，不读取密钥。启用在线查询时，已登录的官方客户端可能访问其服务。</p>
+          <div class="row"><span data-i="monitor">监测状态</span><span id="lastCheck" class="hint"></span></div>
+          <p class="hint"><span data-i="monitorInfo">每 30 秒检查本机用量，每 5 分钟按需查询额度。暂停后停止读取，恢复后补计仍可用的记录。</span></p>
+          <p class="hint"><span data-i="tray">关闭窗口后可从系统托盘或再次启动应用打开面板。</span></p>
+          <p class="hint"><span data-i="privacy">统计仅存本机。仅提取计量信息，不读取密钥。启用在线查询时，已登录的官方客户端可能访问其服务。</span></p>
         </div>
         <div class="card">
-          <div class="row">换机存档</div>
-          <p class="hint">手动迁移本地记录，不跨设备同步。合并产生变更时自动备份，重叠部分只计一次。</p>
+          <div class="row"><span data-i="save">换机存档</span></div>
+          <p class="hint"><span data-i="transfer">手动迁移本地记录，不跨设备同步。合并产生变更时自动备份，重叠部分只计一次。</span></p>
           <p class="hint" id="overlap"></p>
-          <div class="actions"><button id="exportFile">导出存档</button><button id="importFile">导入并合并</button></div>
-          <button class="action" id="restore">恢复导入前的备份</button>
+          <div class="actions"><button id="exportFile"><span data-i="export">导出存档</span></button><button id="importFile"><span data-i="import">导入并合并</span></button></div>
+          <button class="action" id="restore"><span data-i="restore">恢复导入前的备份</span></button>
         </div>
-        <div class="row"><button class="danger" id="clear">清空本地统计…</button><button id="quit">退出 TokenDragon</button></div>
+        <div class="row"><button class="danger" id="clear"><span data-i="clear">清空本地统计…</span></button><button id="quit"><span data-i="quit">退出 TokenDragon</span></button></div>
         <p class="hint" id="version"></p>
       </section>
     </section>
   </main>
-  <nav aria-label="主导航">
-    <button data-page="overview" aria-current="page"><svg><use href="#home"/></svg>概览</button>
-    <button data-page="gallery"><svg><use href="#grid"/></svg>成长图鉴</button>
-    <button data-page="stats"><svg><use href="#bars"/></svg>使用统计</button>
-    <button data-page="settings"><svg><use href="#gear"/></svg>设置</button>
+  <nav data-aria="nav" aria-label="主导航">
+    <button data-page="overview" aria-current="page"><svg><use href="#home"/></svg><span data-i="overview">概览</span></button>
+    <button data-page="gallery"><svg><use href="#grid"/></svg><span data-i="gallery">成长图鉴</span></button>
+    <button data-page="stats"><svg><use href="#bars"/></svg><span data-i="stats">使用统计</span></button>
+    <button data-page="settings"><svg><use href="#gear"/></svg><span data-i="settings">设置</span></button>
   </nav>
+  <aside id="usageTip" role="tooltip" hidden></aside>
   <aside id="notice" role="status" hidden></aside>
+  <dialog id="history" aria-labelledby="historyHeading">
+    <label class="language"><span data-i="language"></span><select><option value="system" data-i="system"></option><option value="zh">简体中文</option><option value="en">English</option></select></label>
+    <h3 id="historyHeading" data-i="history"></h3>
+    <p data-i="explain" class="hint"></p>
+    <div class="card historyPreview">
+      <div class="dragon" id="previewDragon" aria-hidden="true"></div>
+      <div aria-live="polite"><strong id="previewLevel"></strong><small id="previewEXP"></small></div>
+    </div>
+    <div id="previewTotals" class="card"></div>
+    <label for="historyRate"><span data-i="ratio"></span><output for="historyRate" id="selectedRate"></output></label>
+    <input id="historyRate" type="range" min="0" max="100" step="1" value="50">
+    <div class="presets"><button data-rate="0" data-i="off"></button><button data-rate="50">50%</button><button data-rate="100">100%</button></div>
+    <p class="hint" id="historyNote"></p>
+    <p id="historyError" role="alert" hidden></p>
+    <div class="actions"><button id="cancelRate"></button><button id="saveRate" data-i="apply"></button></div>
+  </dialog>
   <dialog id="confirm">
     <form method="dialog">
       <h3></h3><p></p>
-      <div class="actions"><button value="cancel" autofocus>取消</button><button class="danger" value="ok">确认</button></div>
+      <div class="actions"><button value="cancel" autofocus><span data-i="cancel">取消</span></button><button class="danger" value="ok"><span data-i="confirm">确认</span></button></div>
     </form>
   </dialog>
 </body>
