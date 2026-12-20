@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod locale;
+use locale::{notifications, tray_summary, Language};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
@@ -27,6 +29,8 @@ fn enabled() -> bool {
 #[derive(Clone, Serialize, Deserialize)]
 struct Preferences {
     #[serde(default)]
+    language: Language,
+    #[serde(default)]
     paused: bool,
     #[serde(default = "enabled")]
     online: bool,
@@ -41,6 +45,7 @@ struct Preferences {
 impl Default for Preferences {
     fn default() -> Self {
         Self {
+            language: Language::System,
             paused: false,
             online: true,
             alerts: true,
@@ -52,6 +57,11 @@ impl Default for Preferences {
 
 #[derive(Clone, Default, Serialize)]
 struct Snapshot {
+    language: Language,
+    version: &'static str,
+    system: Language,
+    scans: u64,
+    cleared: bool,
     prefs: Preferences,
     login: bool,
     busy: bool,
@@ -84,7 +94,7 @@ fn snapshot(state: State<'_, Panel>) -> Result<Snapshot, String> {
         .latest
         .lock()
         .map(|s| s.clone())
-        .map_err(|_| "无法读取面板状态".into())
+        .map_err(|_| "snapshot".into())
 }
 
 #[tauri::command]
@@ -95,7 +105,7 @@ fn control(action: String, state: State<'_, Panel>) -> Result<(), String> {
     state
         .tx
         .send(Action::Command(action))
-        .map_err(|_| "监测任务已结束".into())
+        .map_err(|_| "worker".into())
 }
 
 // Paths come exclusively from the native picker. The webview never receives file-system APIs.
@@ -144,45 +154,24 @@ fn save_preferences(dir: &Path, prefs: &Preferences) -> std::io::Result<()> {
     fs::rename(tmp, dir.join("settings.json"))
 }
 
-fn read_report(dir: &Path, request: Value) -> Result<Value, String> {
+fn read_report(dir: &Path, mut request: Value, lang: Language) -> Result<Value, String> {
+    request["language"] = json!(lang);
     let raw = dragon_core::run(dir, &request.to_string());
-    let result: Value = serde_json::from_str(&raw).map_err(|_| "统计格式不可用".to_string())?;
+    let result: Value = serde_json::from_str(&raw).map_err(|_| {
+        lang.text("统计格式不可用", "Cannot read the usage report.")
+            .to_owned()
+    })?;
     if result["ok"] != true {
         return Err(result["error"]
             .as_str()
-            .unwrap_or("统计操作未完成")
+            .unwrap_or(lang.text("统计操作未完成", "The operation did not finish."))
             .to_owned());
     }
     Ok(result)
 }
 
 fn notify(app: &AppHandle, ui: &Snapshot, previous_stage: Option<u64>) {
-    if !ui.prefs.alerts || ui.prefs.paused {
-        return;
-    }
-    let mut messages = Vec::new();
-    if let (Some(old), Some(stage)) = (previous_stage, ui.report["stage"].as_u64()) {
-        if old < stage {
-            messages.push(format!("小龙进化成功 · 第 {} 阶", stage + 1));
-        }
-    }
-    if let Some(alerts) = ui.report["alerts"].as_array() {
-        for alert in alerts {
-            let status = match alert["kind"].as_str() {
-                Some("rest") => "30 分钟内重置，小龙进入休息状态",
-                Some("charge") => "10 分钟内重置，小龙正在蓄力",
-                Some("full") => "额度已回满，满血复活！",
-                Some("low") => "额度剩余不足 20%",
-                _ => continue,
-            };
-            messages.push(format!(
-                "{} {} · {}",
-                alert["source"].as_str().unwrap_or(""),
-                alert["window"].as_str().unwrap_or(""),
-                status
-            ));
-        }
-    }
+    let messages = notifications(ui, previous_stage);
     if !messages.is_empty() {
         let _ = app
             .notification()
@@ -193,14 +182,52 @@ fn notify(app: &AppHandle, ui: &Snapshot, previous_stage: Option<u64>) {
     }
 }
 
+struct TrayLabels {
+    summary: MenuItem<tauri::Wry>,
+    show: MenuItem<tauri::Wry>,
+    pause: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+impl TrayLabels {
+    fn update(&self, app: &AppHandle, ui: &Snapshot) {
+        let lang = ui.language;
+        let summary = tray_summary(ui, now());
+        // AppIndicator desktops can ignore native tooltips. Keep the same
+        // information visible as the first item in the tray menu.
+        let _ = self.summary.set_text(&summary);
+        let _ = self
+            .show
+            .set_text(lang.text("打开算力小龙", "Open TokenDragon"));
+        let _ = self.pause.set_text(if ui.prefs.paused {
+            lang.text("继续监测", "Resume monitoring")
+        } else {
+            lang.text("暂停监测", "Pause monitoring")
+        });
+        let _ = self
+            .quit
+            .set_text(lang.text("退出 TokenDragon", "Quit TokenDragon"));
+        if let Some(tray) = app.tray_by_id("dragon") {
+            let _ = tray.set_tooltip(Some(format!("TokenDragon · {summary}")));
+        }
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.set_title(lang.text("TokenDragon · 算力小龙", "TokenDragon"));
+        }
+    }
+}
+
 // One worker owns all disk operations, including imports, so refresh cannot race a restore.
 // Timers keep working if the webview is hidden or throttled by the desktop compositor.
-fn worker(app: AppHandle, dir: PathBuf, rx: Receiver<Action>, pause: MenuItem<tauri::Wry>) {
-    let prefs = fs::read(dir.join("settings.json"))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default();
+fn worker(
+    app: AppHandle,
+    dir: PathBuf,
+    rx: Receiver<Action>,
+    labels: TrayLabels,
+    prefs: Preferences,
+) {
     let mut ui = Snapshot {
+        language: prefs.language.resolve(),
+        version: env!("CARGO_PKG_VERSION"),
+        system: Language::System.resolve(),
         prefs,
         login: app.autolaunch().is_enabled().unwrap_or(false),
         ..Default::default()
@@ -219,6 +246,7 @@ fn worker(app: AppHandle, dir: PathBuf, rx: Receiver<Action>, pause: MenuItem<ta
             poll_at = 0;
             online_at = 0;
         }
+        let day_changed = (last_tick + 28800) / 86400 != (t + 28800) / 86400;
         last_tick = t;
         if deadline.is_some_and(|reset| t >= reset) {
             deadline = None;
@@ -226,6 +254,8 @@ fn worker(app: AppHandle, dir: PathBuf, rx: Receiver<Action>, pause: MenuItem<ta
             online_at = 0;
         }
         let mut request = Value::Null;
+        let lang = ui.language;
+        ui.system = Language::System.resolve();
         let mut changed = false;
         if let Some(action) = action {
             ui.error.clear();
@@ -235,61 +265,90 @@ fn worker(app: AppHandle, dir: PathBuf, rx: Receiver<Action>, pause: MenuItem<ta
                     if let Some(path) = path.to_str() {
                         request = json!({"op":op, "path":path});
                     } else {
-                        ui.error = "请使用 UTF-8 文件路径".into();
+                        ui.error = lang
+                            .text("请使用 UTF-8 文件路径", "Please use a UTF-8 file path.")
+                            .into();
                     }
                 }
-                Action::Command(action) => match action.as_str() {
-                    "quit" => {
-                        app.exit(0);
-                        return;
-                    }
-                    "refresh" => {
-                        poll_at = 0;
-                        online_at = 0;
-                    }
-                    "focus" if ui.updated + 30 <= t => {
-                        poll_at = 0;
-                    }
-                    "online" => {
-                        ui.prefs.online = !ui.prefs.online;
-                        changed = true;
-                        poll_at = 0;
-                        online_at = 0;
-                    }
-                    "paused" => {
-                        ui.prefs.paused = !ui.prefs.paused;
-                        changed = true;
-                        poll_at = 0;
-                        online_at = 0;
-                    }
-                    "alerts" => {
-                        ui.prefs.alerts = !ui.prefs.alerts;
-                        changed = true;
-                    }
-                    "motion" => {
-                        ui.prefs.motion = !ui.prefs.motion;
-                        changed = true;
-                    }
-                    "introduced" => {
-                        ui.prefs.introduced = true;
-                        changed = true;
-                    }
-                    "login" => {
-                        let manager = app.autolaunch();
-                        let set = if ui.login {
-                            manager.disable()
-                        } else {
-                            manager.enable()
-                        };
-                        if set.is_err() {
-                            ui.error = "无法更新系统登录项，请检查系统权限。".into();
+                Action::Command(action) => {
+                    match action.as_str() {
+                        "quit" => {
+                            app.exit(0);
+                            return;
                         }
-                        ui.login = manager.is_enabled().unwrap_or(false);
+                        "language:zh" | "language:en" | "language:system" => {
+                            ui.prefs.language = match action.as_str() {
+                                "language:zh" => Language::Zh,
+                                "language:en" => Language::En,
+                                _ => Language::System,
+                            };
+                            ui.language = ui.prefs.language.resolve();
+                            changed = true;
+                            request = json!({"op":"cached"});
+                        }
+                        cmd if cmd.starts_with("history:") => {
+                            let Ok(percent @ 0..=100) = cmd[8..].parse::<u8>() else {
+                                continue;
+                            };
+                            request = json!({"op":"configure","historyPercent":percent});
+                        }
+                        "focus" if ui.prefs.language.resolve() != lang => {
+                            ui.language = ui.prefs.language.resolve();
+                            request = json!({"op":"cached"});
+                        }
+                        "refresh" => {
+                            poll_at = 0;
+                            online_at = 0;
+                        }
+                        "focus" if ui.updated + 30 <= t => {
+                            poll_at = 0;
+                        }
+                        "online" => {
+                            ui.prefs.online = !ui.prefs.online;
+                            changed = true;
+                            poll_at = 0;
+                            online_at = 0;
+                        }
+                        "paused" => {
+                            ui.prefs.paused = !ui.prefs.paused;
+                            changed = true;
+                            poll_at = 0;
+                            online_at = 0;
+                        }
+                        "alerts" => {
+                            ui.prefs.alerts = !ui.prefs.alerts;
+                            changed = true;
+                        }
+                        "motion" => {
+                            ui.prefs.motion = !ui.prefs.motion;
+                            changed = true;
+                        }
+                        "introduced" => {
+                            ui.prefs.introduced = true;
+                            changed = true;
+                        }
+                        "login" => {
+                            let manager = app.autolaunch();
+                            let set = if ui.login {
+                                manager.disable()
+                            } else {
+                                manager.enable()
+                            };
+                            if set.is_err() {
+                                ui.error = lang.text("无法更新系统登录项，请检查系统权限。","Could not update startup settings. Check system permissions.").into();
+                            }
+                            ui.login = manager.is_enabled().unwrap_or(false);
+                        }
+                        "clear" | "cached" | "restore" => request = json!({"op":action}),
+                        _ => continue,
                     }
-                    "clear" | "cached" | "restore" => request = json!({"op":action}),
-                    _ => continue,
-                },
+                }
             }
+        } else if ui.prefs.language.resolve() != lang || day_changed {
+            // Refresh local dates and tray labels even with the panel hidden
+            // or monitoring paused. Reading the ledger runs no provider.
+            ui.language = ui.prefs.language.resolve();
+            request = json!({"op":"cached"});
         } else if ui.prefs.paused || t < poll_at {
             continue;
         }
@@ -306,8 +365,17 @@ fn worker(app: AppHandle, dir: PathBuf, rx: Receiver<Action>, pause: MenuItem<ta
             ui.busy = true;
             ui.error.clear();
             ui.message.clear();
+            // Never publish translated UI with stale source notes or alerts.
+            if ui.language != lang {
+                labels.update(&app, &ui);
+                if let Some(sources) = ui.report["sources"].as_array_mut() {
+                    for source in sources {
+                        source["note"] = json!("");
+                    }
+                }
+            }
             publish(&app, &mut ui);
-            match read_report(&dir, request.clone()) {
+            match read_report(&dir, request.clone(), ui.language) {
                 Ok(value) => {
                     let previous = ui.report["stage"]
                         .as_u64()
@@ -323,58 +391,54 @@ fn worker(app: AppHandle, dir: PathBuf, rx: Receiver<Action>, pause: MenuItem<ta
                     match op {
                         "scan" => {
                             ui.updated = now();
+                            ui.scans += 1;
+                            ui.cleared = false;
                             notify(&app, &ui, previous);
                         }
-                        "export" => ui.message = "存档已导出".into(),
-                        "import" => ui.message = "已合并存档，重叠部分不会重复计入".into(),
-                        "restore" => ui.message = "已恢复备份".into(),
+                        "export" => ui.message = lang.text("存档已导出", "Save exported.").into(),
+                        "import" => {
+                            ui.message = lang
+                                .text(
+                                    "已合并存档，重叠部分不会重复计入",
+                                    "Save merged. Overlapping usage is counted once.",
+                                )
+                                .into()
+                        }
+                        "restore" => {
+                            ui.message = lang.text("已恢复备份", "Backup restored.").into()
+                        }
                         "clear" => {
                             ui.updated = 0;
+                            ui.cleared = true;
                             ui.prefs.paused = true;
                             ui.prefs.introduced = false;
-                            ui.message = "已清空本地统计并暂停监测".into();
+                            ui.message = lang
+                                .text(
+                                    "已清空本地统计并暂停监测",
+                                    "Local usage cleared. Monitoring paused.",
+                                )
+                                .into();
                             changed = true;
                         }
                         _ => {}
                     }
                 }
-                Err(message) if message == "已停止采集" => {}
+                Err(message)
+                    if matches!(message.as_str(), "已停止采集" | "Monitoring stopped.") => {}
                 Err(message) => ui.error = message,
             }
             ui.busy = false;
         }
         if changed && save_preferences(&dir, &ui.prefs).is_err() {
-            ui.error = "设置未能保存，请检查磁盘和文件权限。".into();
+            ui.error = ui
+                .language
+                .text(
+                    "设置未能保存，请检查磁盘和文件权限。",
+                    "Could not save preferences. Check disk space and permissions.",
+                )
+                .into();
         }
-        let _ = pause.set_text(if ui.prefs.paused {
-            "继续监测"
-        } else {
-            "暂停监测"
-        });
-        if let Some(tray) = app.tray_by_id("dragon") {
-            let suffix = if ui.prefs.paused {
-                "已暂停".to_owned()
-            } else {
-                let left = ui.report["quotas"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter(|q| match q["reset"].as_u64() {
-                        Some(r) if r > 0 => r > t,
-                        _ => q["observed"]
-                            .as_u64()
-                            .is_some_and(|o| t.saturating_sub(o) < 1800),
-                    })
-                    .filter_map(|q| q["remaining"].as_f64())
-                    .reduce(f64::min);
-                left.map(|p| format!("剩余 {:.0}%", p.floor()))
-                    .unwrap_or("等待额度数据".into())
-            };
-            let _ = tray.set_tooltip(Some(format!(
-                "TokenDragon · Lv.{} · {suffix}",
-                ui.report["level"].as_u64().unwrap_or(1)
-            )));
-        }
+        labels.update(&app, &ui);
         publish(&app, &mut ui);
     }
 }
@@ -389,9 +453,15 @@ fn main() {
                 .get(&path.into())
                 .is_some_and(|data| !data.is_empty())
         };
-        let ok = ["index.html", "style.css", "app.mjs", "model.mjs"]
-            .into_iter()
-            .all(contains)
+        let ok = [
+            "index.html",
+            "style.css",
+            "app.mjs",
+            "model.mjs",
+            "i18n.mjs",
+        ]
+        .into_iter()
+        .all(contains)
             && (0..14).all(|stage| contains(&format!("art/{stage}.png")))
             && dragon_core::self_test();
         println!(
@@ -415,15 +485,50 @@ fn main() {
         .setup(move |app| {
             let dir = app.path().app_local_data_dir()?;
             fs::create_dir_all(&dir)?;
+            let prefs: Preferences = fs::read(dir.join("settings.json"))
+                .ok()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default();
+            let lang = prefs.language.resolve();
             let (tx, rx) = mpsc::channel();
             app.manage(Panel {
                 tx,
-                latest: Default::default(),
+                latest: Arc::new(Mutex::new(Snapshot {
+                    language: lang,
+                    prefs: prefs.clone(),
+                    version: env!("CARGO_PKG_VERSION"),
+                    system: Language::System.resolve(),
+                    ..Default::default()
+                })),
             });
-            let show = MenuItem::with_id(app, "show", "打开算力小龙", true, None::<&str>)?;
-            let pause = MenuItem::with_id(app, "paused", "暂停监测", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "退出 TokenDragon", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &pause, &quit])?;
+            let labels = TrayLabels {
+                summary: MenuItem::with_id(app, "summary", "TokenDragon", false, None::<&str>)?,
+                show: MenuItem::with_id(
+                    app,
+                    "show",
+                    lang.text("打开算力小龙", "Open TokenDragon"),
+                    true,
+                    None::<&str>,
+                )?,
+                pause: MenuItem::with_id(
+                    app,
+                    "paused",
+                    lang.text("暂停监测", "Pause monitoring"),
+                    true,
+                    None::<&str>,
+                )?,
+                quit: MenuItem::with_id(
+                    app,
+                    "quit",
+                    lang.text("退出 TokenDragon", "Quit TokenDragon"),
+                    true,
+                    None::<&str>,
+                )?,
+            };
+            let menu = Menu::with_items(
+                app,
+                &[&labels.summary, &labels.show, &labels.pause, &labels.quit],
+            )?;
             let tray = TrayIconBuilder::with_id("dragon")
                 .tooltip("TokenDragon")
                 .icon(tauri::include_image!("./icons/32x32.png"))
@@ -449,11 +554,14 @@ fn main() {
                     }
                 })
                 .build(app);
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window.set_title(lang.text("TokenDragon · 算力小龙", "TokenDragon"));
+            }
             if !background || tray.is_err() {
                 present(app.handle());
             }
             let handle = app.handle().clone();
-            std::thread::spawn(move || worker(handle, dir, rx, pause));
+            std::thread::spawn(move || worker(handle, dir, rx, labels, prefs));
             Ok(())
         })
         .on_window_event(|window, event| match event {
@@ -477,4 +585,28 @@ fn main() {
                 dragon_core::cancel();
             }
         });
+}
+
+#[test]
+fn old_preferences_keep_every_existing_choice() {
+    let old = r#"{"paused":true,"online":false,"motion":false,"alerts":false,"introduced":true}"#;
+    let mut prefs: Preferences = serde_json::from_str(old).unwrap();
+    assert!(prefs.paused && !prefs.online && !prefs.motion && !prefs.alerts && prefs.introduced);
+    assert_eq!(prefs.language, Language::System);
+    prefs.language = Language::En;
+    let saved: Preferences = serde_json::from_slice(&serde_json::to_vec(&prefs).unwrap()).unwrap();
+    assert_eq!(saved.language, Language::En);
+    assert!(saved.paused && !saved.online);
+}
+
+#[test]
+fn unknown_language_keeps_pause_and_privacy_preferences() {
+    for field in [json!("ja"), json!(null), json!(5), json!({"id":"zh-Hant"})] {
+        let prefs: Preferences = serde_json::from_value(json!({
+            "paused":true, "online":false, "language":field, "alerts":false, "motion":false,
+        }))
+        .unwrap();
+        assert_eq!(prefs.language, Language::System);
+        assert!(prefs.paused && !prefs.online && !prefs.motion && !prefs.alerts);
+    }
 }
