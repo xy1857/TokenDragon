@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    tags: ['v2.0.0-preview.1']
+    tags: ['v2.0.0-preview.2']
 
 permissions:
   contents: read
@@ -21,7 +21,7 @@ env:
   CARGO_INCREMENTAL: '0'
   CARGO_TERM_COLOR: always
   # This workflow publishes only the matching Tauri app version.
-  PREVIEW_TAG: v2.0.0-preview.1
+  PREVIEW_TAG: v2.0.0-preview.2
 
 jobs:
   art:
@@ -158,6 +158,8 @@ jobs:
           }
           build_installer || { sleep 10; build_installer; }
           git diff --exit-code -- src-tauri/Cargo.lock
+      - name: Check tray language, notifications and preference upgrades
+        run: cargo test --release --locked --manifest-path desktop/src-tauri/Cargo.toml --target "$TARGET" --features tauri/custom-protocol
       - name: Install or extract package, check architecture, run isolated self-test
         run: |
           if [[ "$RUNNER_OS" == Windows ]]; then
@@ -201,7 +203,7 @@ jobs:
     if: >-
       github.repository == 'xy1857/TokenDragon' &&
       ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.publish)
-      || (github.event_name == 'push' && github.ref == 'refs/tags/v2.0.0-preview.1'))
+      || (github.event_name == 'push' && github.ref == 'refs/tags/v2.0.0-preview.2'))
     permissions:
       contents: write
     runs-on: ubuntu-24.04

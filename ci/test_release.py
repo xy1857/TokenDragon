@@ -18,11 +18,11 @@ class Preview(unittest.TestCase):
         self.dist = root / "dist"
         self.dist.mkdir()
         (root / "desktop/src-tauri").mkdir(parents=True)
-        (root / "desktop/src-tauri/tauri.conf.json").write_text('{"version": "2.0.0-preview.1"}')
+        (root / "desktop/src-tauri/tauri.conf.json").write_text('{"version": "2.0.0-preview.2"}')
         (root / "RELEASE.md").write_text("Preview")
         # The API and upload functions are replaced before entering the release path.
         self.releases = []
-        ctx = patch.multiple(release, ROOT=root, DIST=self.dist, TAG="v2.0.0-preview.1",
+        ctx = patch.multiple(release, ROOT=root, DIST=self.dist, TAG="v2.0.0-preview.2",
                              api=self.api, upload=self.upload)
         env = patch.dict("os.environ", GITHUB_REPOSITORY=release.REPO, GITHUB_SHA="a" * 40)
         output = redirect_stdout(io.StringIO())

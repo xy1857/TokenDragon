@@ -36,10 +36,11 @@ export function totals(rows, ms = Date.now()) {
   const monthStart = key.slice(0, 7) + "-01";
   const days = new Map();
   let week = 0, month = 0, verified = 0, input = 0, output = 0, cached = 0;
-  for (const { day, desktop: d, cli: c } of rows) {
+  for (const { day, desktop: d, cli: c, tools } of rows) {
     if (day > key) continue;
     const total = d.total + c.total;
-    days.set(day, { day, total, desktop: d.total, cli: c.total });
+    days.set(day, { day, total, desktop: d.total, cli: c.total, tools,
+      input: d.input + c.input, output: d.output + c.output, cached: d.cached + c.cached });
     if (day >= weekStart) week += total;
     if (day >= monthStart) month += total;
     verified += total;
@@ -54,7 +55,12 @@ export function totals(rows, ms = Date.now()) {
   return { last30, today: last30[29].total, week, month, verified, input, output, cached };
 }
 
-export const windowName = w => w === "5h" ? "5 小时额度" : w === "7d" ? "每周额度" : w;
+export function windowName(w, lang) {
+  const en = lang === "en";
+  if (w === "5h") return en ? "5-hour quota" : "5 小时额度";
+  if (w === "7d") return en ? "Weekly quota" : "每周额度";
+  return w;
+}
 export function quotaRows(quotas, source) {
   const rows = quotas.filter(q => q.source === source);
   // Unreported Codex windows are unknown. Never fabricate a percentage or a reset.
@@ -65,10 +71,10 @@ export function quotaRows(quotas, source) {
   }
   return rows;
 }
-export function countdown(seconds) {
-  if (seconds <= 0) return "待确认重置";
+export function countdown(seconds, lang) {
+  if (seconds <= 0) return lang === "en" ? "Awaiting reset" : "待确认重置";
   const digits = n => String(Math.floor(n)).padStart(2, "0");
-  return (seconds >= 86400 ? Math.floor(seconds / 86400) + "天 " : "") +
+  return (seconds >= 86400 ? Math.floor(seconds / 86400) + (lang === "en" ? "d " : "天 ") : "") +
     [seconds / 3600 % 24, seconds / 60 % 60, seconds % 60].map(digits).join(":");
 }
 export function quotaState(quotas, now) {
@@ -83,4 +89,16 @@ export function quotaState(quotas, now) {
   else if (minutes <= 30) pose = "resting";
   else if (remaining < 20) pose = "tired";
   return pose;
+}
+
+// Preview only. The shared ledger remains authoritative after confirmation.
+// Multiply once for all sources, rounding down before adding new usage.
+export function historyPreview(report, percent) {
+  if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw new RangeError();
+  const historical = Number(BigInt(report.historical) * BigInt(percent) / 100n);
+  const fresh = report.total - report.historical;
+  const experience = fresh + historical;
+  const level = Math.min(1000, 1 + Math.floor(Math.sqrt(Math.floor(experience / 18000))));
+  const stage = levels.filter(threshold => level >= threshold).length - 1;
+  return { historical, fresh, experience, level, stage };
 }

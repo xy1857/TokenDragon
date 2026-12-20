@@ -43,7 +43,7 @@ final class DragonDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
             button.imagePosition = .imageLeading
             button.font = .monospacedDigitSystemFont(ofSize: 11.5, weight: .semibold)
-            button.setAccessibilityLabel("TokenDragon 算力小龙")
+            button.setAccessibilityLabel(model.language("TokenDragon 算力小龙", "TokenDragon"))
         }
         #if DEBUG
         if CommandLine.arguments.contains("--preview") {
@@ -58,14 +58,26 @@ final class DragonDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         panel.delegate = self
         panel.contentViewController = NSHostingController(rootView: DragonPanel(model: model, height: height))
         panel.contentSize = NSSize(width: 360, height: height)
+        model.requestSetup = { [weak self] in
+            guard let self, !self.panel.isShown else { return }
+            self.show()
+        }
+        model.onLanguageChange = { [weak self] in
+            self?.updateButton(now: Date())
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(localeChanged),
+                                              name: NSLocale.currentLocaleDidChangeNotification, object: nil)
         model.notice = { [weak self] alert in
             guard let self else { return }
-            self.banners.enqueue(Banner(title: alert.title, detail: alert.detail, stage: self.model.stage,
+            let l = self.model.language
+            self.banners.enqueue(Banner(title: l.title(alert), detail: l.detail(alert), stage: self.model.stage,
                                         pose: alert.kind.pose, animated: self.model.motion))
         }
         model.evolved = { [weak self] stage in
             guard let self else { return }
-            self.banners.enqueue(Banner(title: "进化成功", detail: "解锁第 \(stage + 1) 阶 · \(Growth.names[stage])",
+            let l = self.model.language
+            self.banners.enqueue(Banner(title: l("进化成功", "Evolution complete"),
+                                        detail: l("第 \(stage + 1) 阶", "Stage \(stage + 1)") + " · " + l.names[stage],
                                         stage: stage, pose: .evolving, animated: self.model.motion))
         }
         model.pickingFile = { [weak self] picking in
@@ -96,6 +108,7 @@ final class DragonDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         tick()
     }
 
+    @objc private func localeChanged() { model.updateLanguage() }
     @objc private func sleep() { timer?.invalidate(); timer = nil }
     @objc private func wake() {
         model.refresh(force: true)
@@ -106,6 +119,10 @@ final class DragonDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         let now = Date()
         frame = (frame + 1) % 32
         if frame % 2 == 1 { model.tick(now: now) }
+        updateButton(now: now)
+    }
+
+    private func updateButton(now: Date) {
         guard let button = item.button else { return }
         let animated = model.motion && !model.paused && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
         let index = animated ? frame : 0
@@ -116,19 +133,22 @@ final class DragonDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         }
         let label = model.paused ? " Ⅱ" : (model.lowestRemaining(at: now).map { " \($0)%" } ?? " —")
         if button.title != label { button.title = label }
-        let tip = model.paused ? "TokenDragon · 已暂停" :
-            "TokenDragon · Lv.\(model.growth.level) \(model.growth.name) · 今日 \(model.totals.today.total.compact) Token"
-        if button.toolTip != tip { button.toolTip = tip }
+        let tip = model.menuTip(now: now)
+        if button.toolTip != tip {
+            button.toolTip = tip
+            button.setAccessibilityLabel(tip)
+        }
     }
 
     @objc private func toggle() {
         if NSApp.currentEvent?.type == .rightMouseUp {
             panel.performClose(nil)
             let menu = NSMenu()
+            let l = model.language
             let actions: [(String, Selector)] = [
-                (model.paused ? "恢复监测" : "暂停监测", #selector(pause)),
-                ("打开设置", #selector(settings)),
-                ("退出 TokenDragon", #selector(quit))
+                (model.paused ? l("恢复监测", "Resume monitoring") : l("暂停监测", "Pause monitoring"), #selector(pause)),
+                (l("打开设置", "Settings"), #selector(settings)),
+                (l("退出 TokenDragon", "Quit TokenDragon"), #selector(quit))
             ]
             for (text, selector) in actions { menu.addItem(withTitle: text, action: selector, keyEquivalent: "").target = self }
             item.menu = menu
@@ -167,6 +187,7 @@ final class DragonDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
         NSWorkspace.shared.notificationCenter.removeObserver(self)
+        NotificationCenter.default.removeObserver(self)
         model.shutdown()
         NSStatusBar.system.removeStatusItem(item)
     }
@@ -177,22 +198,30 @@ final class DragonDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             do {
                 let dir = URL(fileURLWithPath: ".build/preview", isDirectory: true)
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-                for page in SectionPage.allCases {
-                    model.page = page
-                    for mode in [ColorScheme.light, ColorScheme.dark] {
-                        let view = DragonPanel(model: model).environment(\.colorScheme, mode)
-                        let host = NSHostingView(rootView: view)
-                        host.frame = NSRect(x: 0, y: 0, width: 360, height: 606)
-                        host.appearance = NSAppearance(named: mode == .light ? .aqua : .darkAqua)
-                        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
-                        window.contentView = host
-                        window.appearance = host.appearance
-                        window.displayIfNeeded()
-                        host.layoutSubtreeIfNeeded()
-                        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.fileWriteUnknown) }
-                        host.cacheDisplay(in: host.bounds, to: rep)
-                        guard let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
-                        try data.write(to: dir.appendingPathComponent("\(page)-\(mode).png"))
+                for language in [Language.zh, .en] {
+                    for scene in ["home", "gallery", "stats", "settings", "setup", "hint"] {
+                        model.loadDemo(language: language, setup: scene == "setup")
+                        model.page = SectionPage.allCases.first { String(describing: $0) == scene } ?? .home
+                        for mode in [ColorScheme.light, ColorScheme.dark] {
+                            let hints = HintSelection()
+                            if scene == "hint", let day = model.totals.last30.last {
+                                hints.update(day.day, visible: true)
+                            }
+                            let view = DragonPanel(model: model, hints: hints).environment(\.colorScheme, mode)
+                            let host = NSHostingView(rootView: view)
+                            host.frame = NSRect(x: 0, y: 0, width: 360, height: 606)
+                            host.appearance = NSAppearance(named: mode == .light ? .aqua : .darkAqua)
+                            let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+                            window.contentView = host
+                            window.appearance = host.appearance
+                            window.displayIfNeeded()
+                            host.layoutSubtreeIfNeeded()
+                            guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { throw CocoaError(.fileWriteUnknown) }
+                            host.cacheDisplay(in: host.bounds, to: rep)
+                            guard let data = rep.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
+                            let prefix = language == .zh ? "" : "en-"
+                            try data.write(to: dir.appendingPathComponent("\(prefix)\(scene)-\(mode).png"))
+                        }
                     }
                 }
             } catch { print("Preview failed: \(error)") }

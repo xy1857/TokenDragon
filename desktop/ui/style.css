@@ -162,3 +162,60 @@ dialog::backdrop { background:#10132d70; }
 @media (prefers-reduced-motion: reduce) { * { transition:none !important; animation:none !important; } }
 
 .quotaItem.expired .meter, .quotaItem.expired .row strong { opacity:.5; }
+
+/* Immediate details are anchored to the focused card or bar. */
+#usageTip {
+  z-index:6; pointer-events:none; position:fixed; margin:0;
+  background:#22233c; color:#f6f7ff; border:1px solid #8e92c86b;
+  border-radius:12px; padding:10px 13px; font-size:12px; line-height:1.65;
+  font-weight:500; box-shadow:0 6px 24px #15153640;
+  white-space:pre-wrap; overflow-wrap:anywhere; max-width:calc(100vw - 12px);
+}
+#usageTip::first-line { color:#cbbaff; font-weight:750; }
+@media (prefers-color-scheme:dark) {
+  #usageTip { background:#343449; border-color:#616182; }
+}
+[data-detail]:not(button) { cursor:help; }
+.graph button { overflow:visible; }
+#periods [data-detail], .metrics [data-detail], .xp, .quotaItem { border-radius:4px; }
+.options { display:grid; gap:10px; }
+.language select { font-size:12px; flex-shrink:0; max-width:63%; padding:5px; background:var(--base); }
+#adjustHistory { padding:9px 0 0; border-top:1px solid var(--line); }
+#adjustHistory strong { color:var(--violet); }
+#history { max-width:375px; max-height:calc(100vh - 16px); overflow:auto; padding:16px; }
+#history .language { margin-bottom:12px; }
+#history .language select { background:var(--card); }
+#history p { margin:6px 0 12px; }
+#history .historyPreview {
+  display:flex; align-items:center; gap:12px; padding:6px 10px;
+  color:white; background:linear-gradient(115deg,#282350,#6959aa);
+}
+#previewDragon { margin:0; width:78px; height:72px; flex-shrink:0; }
+#previewEXP { display:block; margin-top:4px; color:#ffdf9f; overflow-wrap:anywhere; }
+#previewTotals { margin:10px 0 12px; }
+#previewTotals .line { padding:3px 0; }
+#selectedRate { color:var(--violet); font-size:15px; font-weight:700; }
+#historyRate { width:100%; margin:7px 0; accent-color:var(--violet); }
+.presets { display:flex; justify-content:space-between; margin-bottom:10px; }
+.presets button { min-width:57px; border-radius:8px; color:var(--secondary); font-size:12px; padding:4px 7px; }
+.presets [aria-pressed=true] { background:var(--muted); color:var(--violet); }
+#history #historyError { color:var(--danger); }
+#history #saveRate { background:#6949dd; color:white; }
+#preferences input { flex-shrink:0; }
+.card .line { flex-wrap:wrap; }
+.card .line strong { max-width:100%; overflow-wrap:anywhere; }
+html:lang(en) #collectionGrid button { padding:7px 2px; font-size:11px; line-height:1.35; }
+html:lang(en) #collectionGrid .dragon + span { min-height:2.7em; display:grid; place-items:center; }
+html:lang(en) .metrics strong { font-size:21px; }
+html:lang(en) #preferences { font-size:12px; }
+html:lang(en) #settings > .row { flex-wrap:wrap; }
+html:lang(en) .switch button { width:55px; }
+@media (max-width:375px) {
+  #stats .metrics strong { font-size:16px; }
+  .metrics > div + div { padding-left:12px; }
+  .metrics strong { font-size:20px; }
+  #collectionGrid { gap:5px; }
+  html:lang(en) #settings .actions { font-size:12px; }
+  html:lang(en) .sky header { gap:6px; }
+  html:lang(en) .sky header strong { font-size:15px; }
+}

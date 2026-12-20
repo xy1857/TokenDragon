@@ -48,16 +48,23 @@ mod ledger;
 use ledger::*;
 mod reminders;
 mod storage;
+mod translations;
 
 use std::ffi::{c_char, CStr, CString};
 use std::panic::catch_unwind;
 
 pub fn run(dir: &Path, request: &str) -> String {
-    match catch_unwind(|| storage::request(dir, request)) {
-        Ok(Ok(report)) => report.to_string(),
-        Ok(Err(message)) => json!({"ok":false,"error":message}).to_string(),
-        Err(_) => json!({"ok":false,"error":"统计引擎异常，未完成操作"}).to_string(),
+    let mut response = match catch_unwind(|| storage::request(dir, request)) {
+        Ok(Ok(report)) => report,
+        Ok(Err(message)) => json!({"ok":false,"error":message}),
+        Err(_) => json!({"ok":false,"error":"统计引擎异常，未完成操作"}),
+    };
+    // Translate the response only. Old clients and existing SQLite notes keep
+    // working without a rescan when a paused user changes the interface language.
+    if serde_json::from_str::<Value>(request).is_ok_and(|r| r["language"] == "en") {
+        translations::english(&mut response);
     }
+    response.to_string()
 }
 
 /// All checks use isolated temporary storage, never the user's home.

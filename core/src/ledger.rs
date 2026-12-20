@@ -6,6 +6,8 @@ use sha2::{Digest, Sha256};
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub const INVALID: &str = "存档已损坏、格式不兼容或数据超出限制";
 const MAX: i64 = 1_000_000_000_000_000;
+pub const DEFAULT_HISTORY_PERCENT: u8 = 50;
+pub const STAGE_COUNT: usize = LEVELS.len();
 const LEVELS: [i64; 14] = [
     1, 5, 15, 30, 60, 100, 150, 220, 300, 420, 500, 650, 820, 1000,
 ];
@@ -147,6 +149,7 @@ struct Daily {
     day: String,
     desktop: Tokens,
     cli: Tokens,
+    tools: BTreeMap<String, i64>,
 }
 #[derive(Default, Serialize)]
 struct Source {
@@ -271,7 +274,7 @@ impl Ledger {
         for (id, mut incoming) in other.sessions {
             if let Some(item) = self.sessions.get_mut(&id) {
                 // Do not allow a larger historical estimate to convert live
-                // credit on this computer into half-price historical credit.
+                // credit on this computer into discounted historical credit.
                 let old = item.baseline;
                 let new = incoming.baseline;
                 if new > old {
@@ -321,7 +324,17 @@ impl Ledger {
             }
         }
     }
+    #[cfg(test)]
     pub fn report(&self, notes: &BTreeMap<String, String>, now: i64) -> Value {
+        self.report_with_percent(notes, now, DEFAULT_HISTORY_PERCENT)
+            .0
+    }
+    pub fn report_with_percent(
+        &self,
+        notes: &BTreeMap<String, String>,
+        now: i64,
+        percent: u8,
+    ) -> (Value, usize) {
         let today = day(now);
         let mut days: BTreeMap<String, Daily> = BTreeMap::new();
         let mut sources: BTreeMap<&str, Source> = SOURCES
@@ -358,6 +371,7 @@ impl Ledger {
                     day: r.day.clone(),
                     ..Default::default()
                 });
+                *d.tools.entry(item.source.clone()).or_default() += r.tokens.total;
                 if r.day == today {
                     src.today += r.tokens.total
                 }
@@ -377,10 +391,21 @@ impl Ledger {
         let cli: i64 = sources.values().map(|s| s.cli).sum();
         let desktop: i64 = sources.values().map(|s| s.desktop).sum();
         let total = cli + desktop;
-        let experience = total - historical + historical / 2;
+        // Round once across all tools. The validated ledger is bounded by
+        // 9e15 raw tokens; widen the multiplication before integer division.
+        let weighted = (i128::from(historical) * i128::from(percent) / 100) as i64;
+        let experience = total - historical + weighted;
         let level = (1 + (experience / 18000).isqrt()).min(1000);
         let stage = LEVELS.partition_point(|&v| v <= level) - 1;
         let sources: Vec<_> = SOURCES.iter().map(|s| &sources[s]).collect();
-        json!({"ok":true,"total":total,"desktop":desktop,"cli":cli,"historical":historical,"estimated":estimated,"experience":experience,"level":level,"stage":stage,"days":days.into_values().collect::<Vec<_>>(),"sources":sources,"unresolved":self.pending.len()})
+        let report = json!({
+            "ok": true, "total": total, "desktop": desktop, "cli": cli,
+            "historical": historical, "estimated": estimated,
+            "historyPercent": percent, "experience": experience,
+            "level": level, "stage": stage,
+            "days": days.into_values().collect::<Vec<_>>(),
+            "sources": sources, "unresolved": self.pending.len(),
+        });
+        (report, stage)
     }
 }
